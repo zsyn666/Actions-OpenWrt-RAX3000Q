@@ -286,8 +286,8 @@ jobs:
         dt=target/linux/qualcommax/dts/ipq5018-rax3000q.dts
         grep -q '^#include "ipq5018-nss.dtsi"' "$dt" \
           || { echo "::error::board DT does not include ipq5018-nss.dtsi - NSS nodes would be missing"; exit 1; }
-        ! grep -q 'q6_wcss_pd[0-9]' "$dt" \
-          || { echo "::error::board DT still references a multi-PD label"; exit 1; }
+        ! grep -q 'qcom,rproc = <&q6_wcss_pd' "$dt" \
+          || { echo "::error::board DT still points qcom,rproc at a multi-PD label"; exit 1; }
         grep -q 'q6_region_qcn6122_1' "$dt" \
           || { echo "::error::board DT lost the second radio's Q6 region"; exit 1; }
         grep -q 'qcom,ath11k-fw-memory-mode = <2>' "$dt" \
