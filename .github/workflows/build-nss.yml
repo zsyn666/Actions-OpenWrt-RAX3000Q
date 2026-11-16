@@ -199,14 +199,39 @@ jobs:
         cp "$GITHUB_WORKSPACE"/board-data/cmcc_rax3000q/board-cmcc_rax3000q.* \
            package/firmware/ipq-wifi/files/
 
-        # 2) register the board in the ipq-wifi package.
-        #    Anchored on the ALLWIFIBOARDS definition itself, not on a neighbour
-        #    entry, so an upstream list edit cannot silently skip the insert.
-        grep -q 'cmcc_rax3000q' package/firmware/ipq-wifi/Makefile || \
-          perl -0pi -e 's/^ALLWIFIBOARDS:=[ \t]*\\\n/ALLWIFIBOARDS:= \\\n\tcmcc_rax3000q \\\n/m' \
-            package/firmware/ipq-wifi/Makefile
+        # 2) register the board AND define its package.
+        #    ALLWIFIPACKAGES is derived from ALLWIFIBOARDS, so the build calls
+        #    BuildPackage(ipq-wifi-cmcc_rax3000q). Without the matching
+        #    generate-ipq-wifi-package call that package has no definition and
+        #    the metadata pass dies with
+        #      "ERROR: package/firmware/ipq-wifi failed to build."
+        python3 - <<'PY'
+        import pathlib
+
+        p = pathlib.Path("package/firmware/ipq-wifi/Makefile")
+        s = p.read_text()
+
+        if "cmcc_rax3000q" not in s.split("ALLWIFIPACKAGES")[0]:
+            s = s.replace("ALLWIFIBOARDS:= \\\n",
+                          "ALLWIFIBOARDS:= \\\n\tcmcc_rax3000q \\\n", 1)
+
+        if "generate-ipq-wifi-package,cmcc_rax3000q" not in s:
+            anchor = "$(foreach PACKAGE,$(ALLWIFIPACKAGES)"
+            if anchor not in s:
+                raise SystemExit("BuildPackage loop anchor missing")
+            s = s.replace(
+                anchor,
+                "$(eval $(call generate-ipq-wifi-package,cmcc_rax3000q,CMCC RAX3000Q))\n" + anchor,
+                1)
+
+        p.write_text(s)
+        print("ipq-wifi: board registered and package defined")
+        PY
+
         grep -q 'cmcc_rax3000q' package/firmware/ipq-wifi/Makefile \
           || { echo "::error::could not register cmcc_rax3000q in ipq-wifi"; exit 1; }
+        grep -q 'generate-ipq-wifi-package,cmcc_rax3000q' package/firmware/ipq-wifi/Makefile \
+          || { echo "::error::ipq-wifi-cmcc_rax3000q has no package definition"; exit 1; }
 
         # 3) cal extraction for this board lives in files/etc/hotplug.d/firmware/
         #    12-ath11k-caldata-rax3000q (copied with files/ below)
