@@ -352,10 +352,13 @@ jobs:
         # The 256 MB profiles are a choice: a wrong pick does not fail the
         # build, it OOMs the box during boot (ath11k buffers + the NSS
         # empty-buffer pool sized for 512 MB on a board with ~180 MB usable).
-        for s in "CONFIG_NSS_MEM_PROFILE_MEDIUM" "CONFIG_NSS_MEM_PROFILE_HIGH" \
-                 "CONFIG_ATH11K_MEM_PROFILE_512M" "CONFIG_ATH11K_MEM_PROFILE_1G"; do
-          grep -qx "# $s is not set" .config \
-            || { echo "::error::$s is set - the 256 MB profile lost the choice"; fail=1; }
+        # NSS_MEM_PROFILE_HIGH is not selectable on ipq50xx at all, so Kconfig
+        # emits no line for it - only a =y is a failure here.
+        for s in CONFIG_NSS_MEM_PROFILE_MEDIUM CONFIG_NSS_MEM_PROFILE_HIGH \
+                 CONFIG_ATH11K_MEM_PROFILE_512M CONFIG_ATH11K_MEM_PROFILE_1G; do
+          if grep -qx "$s=y" .config; then
+            echo "::error::$s=y - the 256 MB profile lost the choice"; fail=1
+          fi
         done
 
         # the runtime package name is feed-dependent: accept any nss-tools* variant
