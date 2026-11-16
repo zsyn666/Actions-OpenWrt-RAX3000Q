@@ -1,0 +1,31 @@
+#!/bin/sh
+# CMCC RAX3000Q: cal data extraction for ath11k.
+#
+# The base tree's 11-ath11k-caldata has no case for this board, so the cal files
+# are never written and ath11k fails to probe ("cal file absent"). This script
+# runs after it and fills the gap.
+#
+# Offsets come from the QSDK 5.4 port (kkstone/immortalwrt-ipq50xx):
+#   2.4 GHz (IPQ5018)   0x1000 , 0x20000
+#   5 GHz   (QCN6122)   0x26800, 0x20000
+# both taken from the ART partition.
+
+. /lib/functions/caldata.sh
+
+# board_name() comes from /lib/functions.sh, which caldata.sh pulls in -
+# source first, ask second (same order as the upstream 11-ath11k-caldata).
+[ "$(board_name)" = "cmcc,rax3000q" ] || exit 0
+[ -e "/lib/firmware/$FIRMWARE" ] && exit 0
+
+part="0:art"
+grep -qi '"0:art"' /proc/mtd 2>/dev/null || part="0:ART"
+
+case "$FIRMWARE" in
+"ath11k/IPQ5018/hw1.0/cal-ahb-c000000.wifi.bin")
+	caldata_extract "$part" 0x1000 0x20000
+	;;
+"ath11k/QCN6122/hw1.0/cal-ahb-b00a040.wifi.bin"|\
+"ath11k/QCN6122/hw1.0/cal-ahb-b00b040.wifi.bin")
+	caldata_extract "$part" 0x26800 0x20000
+	;;
+esac

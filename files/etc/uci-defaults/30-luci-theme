@@ -1,0 +1,10 @@
+#!/bin/sh
+# Make luci-theme-7dollar the default theme.
+uci -q batch <<-EOF
+	delete luci.themes.Argon
+	delete luci.themes.Bootstrap
+	set luci.themes.7Dollar='/luci-static/7dollar'
+	set luci.main.mediaurlbase='/luci-static/7dollar'
+	commit luci
+EOF
+exit 0

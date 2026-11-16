@@ -1,30 +1,97 @@
+# Actions-OpenWrt-RAX3000Q
 
-Build Immortalwrt for CMCC RAX3000Q/QY using GitHub Actions
+CMCC RAX3000Q（IPQ5018 + QCN6122）固件构建，GitHub Actions 出包。
 
-Kernel Version : 5.4-QSDK
+**目标**：默认开启 Wi-Fi NSS 与 NAT NSS、最精简固件、主题使用
+[luci-theme-7dollar](https://github.com/itsmaiGe/luci-theme-7dollar)、
+仅包含上游默认软件包，不集成第三方插件。
 
-- Support IPV6
-- Support Wi-Fi NSS
-- Support NAT NSS
+## 当前构建（`Build RAX3000Q NSS`）
 
-Base from [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt)
+| 项目 | 值 |
+|---|---|
+| 源码 | [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) @ `c3po-tag-8021q` |
+| 内核 | Linux 6.18，`qualcommax/ipq50xx`，apk 包管理 |
+| NSS 数据面 | `nss-tools-dwmac` + `qca-nss-drv` + `qca-nss-ecm`（NAT 卸载） |
+| NSS 无线 | `MAC80211_NSS_SUPPORT` + `ATH11K_NSS_SUPPORT`（Wi-Fi 卸载，默认 `wifi_offload=1`） |
+| 固件版本 | NSS FW `12.5-210-MP` |
+| 主题 | `luci-theme-7dollar`（默认） |
+| 配置种子 | `configs/ipq50xx-nss.config` |
 
-Get SSH: [GetSSH](https://hugo.utermux.dev/default/rax3000q-latest/)
+工作流：`.github/workflows/build-nss.yml`（手动 / 每周二 / `repository_dispatch`）。
 
-UBoot: [UBoot](https://github.com/hzyitc/openwrt-redmi-ax3000/issues/73#issuecomment-2259591683) Set computer ip to:192.168.1.8, use LAN1 port.
+### 配置层叠方式
 
-## Acknowledgments
+`.config` 不是手写的一份，而是两层拼接后再 `make defconfig`：
 
-- [Microsoft](https://www.microsoft.com)
-- [Microsoft Azure](https://azure.microsoft.com)
-- [GitHub](https://github.com)
-- [GitHub Actions](https://github.com/features/actions)
-- [tmate](https://github.com/tmate-io/tmate)
-- [mxschmitt/action-tmate](https://github.com/mxschmitt/action-tmate)
-- [csexton/debugger-action](https://github.com/csexton/debugger-action)
-- [Cisco](https://www.cisco.com/)
-- [ImmortalWrt](https://github.com/kkstone/immortalwrt-ipq50xx)
+1. **NSS 开关层**：直接取基线树自带的已验证 CI 配置 `.github/ci/ipq50xx/common.config`，
+   过滤掉它的 target/profile 选择与 SQM、`ip-full`、`iperf3`、`dumpimage`、`ATH_DEBUG` 等附加项。
+   → 上游改包名或新增 NSS 符号时自动继承，不会静默丢失卸载能力。
+2. **覆盖层**：`configs/ipq50xx-nss.config`，只负责设备、精简包集与主题。
+
+CI 随后会硬校验一批关键符号（`nss-tools-dwmac`、`nss-firmware`、`MAC80211_NSS_SUPPORT`、
+`ATH11K_NSS_SUPPORT`、`NSS_DRV_WIFIOFFLOAD_ENABLE`、`kmod-qca-nss-drv-pppoe`、
+`ipq-wifi-cmcc_rax3000q`、`ath11k-firmware-ipq5018-qcn6122`、`luci-theme-7dollar`），
+任何一个被 `defconfig` 丢弃都会直接失败并打印诊断信息。
+
+runner 默认 `ubuntu-24.04`，可在手动触发时用 `runner` 输入改成 `ubuntu-26.04`（上游 CI 用的是后者）。
+
+### 相对上游补的板级支持
+
+该上游树已带 `cmcc_rax3000q` 的 DTS 与 `02_network`，但缺以下两项，由本仓库在构建时补上：
+
+1. **ath11k BDF**：`board-data/cmcc_rax3000q/board-cmcc_rax3000q.{ipq5018,qcn6122}`
+   在构建时复制进 `package/firmware/ipq-wifi/files/` 并注册到 `ALLWIFIBOARDS`，
+   生成 `ipq-wifi-cmcc_rax3000q` 包（上游 qca-wireless 仓库尚未收录本机型）。
+2. **caldata 提取**：`files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q`
+   补上上游 `11-ath11k-caldata` 缺失的本机型分支，偏移沿用 QSDK 5.4 移植：
+   2.4G `0x1000`、5G(QCN6122) `0x26800`，长度 `0x20000`，来源 ART 分区。
+
+### 刷机
+
+**只有 sysupgrade 镜像，没有 factory 镜像**（该树的设计如此）。
+
+首次从其他 OpenWrt 迁移：
+
+1. 先在 U-Boot（[hzyitc U-Boot](https://github.com/hzyitc/openwrt-redmi-ax3000/issues/73#issuecomment-2259591683)）
+   下刷入任一 initramfs 镜像（本仓库 release 里带 `*initramfs*`），或先刷回旧版 21.02 固件；
+2. 启动后 `sysupgrade` 刷入本 release 的 `openwrt-qualcommax-ipq50xx-cmcc_rax3000q-squashfs-sysupgrade.bin`；
+3. 跨大版本升级若被拒绝，先 `sysupgrade -T` 确认只有版本检查告警，再 `sysupgrade -F` 一次。
+
+### 刷完自检
+
+```sh
+nss-check
+```
+
+关键几项：
+
+```sh
+ls /etc/rc.d | grep -i nss            # 应有 S19nss
+ls /etc/modules.d/ath11k*             # 必须为空（否则 Wi-Fi 走在主机路径）
+grep -c dsa_port_from_netdev /lib/modules/$(uname -r)/ecm.ko   # 1 = ECM 已打 DSA 补丁
+logread -e nss | tail -20             # 结尾应为 "NSS wired plane + ECM up"
+```
+
+### 已知风险
+
+- 上游 `cmcc_rax3000q` 未被其 CI 覆盖（其 release 分组里没有本机型），本仓库是首个验证者。
+- 内存档位按 512 MB（`NSS_MEM_PROFILE_MEDIUM` + `ATH11K_MEM_PROFILE_1G`）配置。
+  若实机 `free -m` 显示约 240 MB，需改为 `NSS_MEM_PROFILE_LOW` + `ATH11K_MEM_PROFILE_256M`。
+- 上游为个人维护的活跃分支，建议跑通后把 `REPO_BRANCH` 固定到具体 release tag 对应的 commit。
+
+## 旧构建（`Build OpenWrt 21.02 (legacy)`）
+
+OpenWrt 21.02 + QSDK 5.4 内核（[kkstone/immortalwrt-ipq50xx](https://github.com/kkstone/immortalwrt-ipq50xx)），
+保留仅作回滚。该线无更新版本，且 LuCI 为 Lua 版，**无法使用 7Dollar 主题**。
+
+## 致谢
+
+- [kuncy7/openwrt-nss-edema](https://github.com/kuncy7/openwrt-nss-edema) — 当前基线
+- [kkstone/immortalwrt-ipq50xx](https://github.com/kkstone/immortalwrt-ipq50xx) — 21.02 基线、BDF 与 caldata 偏移
+- [itsmaiGe/luci-theme-7dollar](https://github.com/itsmaiGe/luci-theme-7dollar) — 主题
+- [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) — 工作流骨架
 
 ## License
 
-[MIT](https://github.com/P3TERX/Actions-OpenWrt/blob/main/LICENSE) © P3TERX 
+[MIT](LICENSE) © P3TERX

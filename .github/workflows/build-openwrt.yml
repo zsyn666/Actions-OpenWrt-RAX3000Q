@@ -8,10 +8,13 @@
 # Description: Build OpenWrt using GitHub Actions
 #
 
-name: Build OpenWrt
+# LEGACY: OpenWrt 21.02 / QSDK 5.4 build (kkstone/immortalwrt-ipq50xx).
+# Kept as a rollback path only - manual dispatch, no schedule.
+# The active build is build-nss.yml (Linux 6.18 + NSS, kuncy7/openwrt-nss-edma).
+
+name: Build OpenWrt 21.02 (legacy)
 
 on:
-  repository_dispatch:
   workflow_dispatch:
     inputs:
       ssh:
@@ -19,8 +22,6 @@ on:
         required: false
         default: 'false'
         type: boolean
-  schedule:
-    - cron: 0 8 * * 2
 
 env:
   REPO_URL: https://github.com/kkstone/immortalwrt-ipq50xx

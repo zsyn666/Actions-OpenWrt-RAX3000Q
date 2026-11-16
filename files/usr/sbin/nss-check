@@ -1,0 +1,50 @@
+#!/bin/sh
+# NSS bring-up self check. Run after boot: nss-check
+# Paste the whole output when reporting a problem.
+
+echo "== board =="
+cat /tmp/sysinfo/board_name 2>/dev/null || echo "(unknown)"
+
+echo
+echo "== nss service installed =="
+ls /etc/rc.d 2>/dev/null | grep -i nss || echo "MISSING - nss-tools-dwmac is not in the image"
+
+echo
+echo "== ath11k autoload gate (must be empty) =="
+ls /etc/modules.d/ath11k* 2>/dev/null || echo "(ok, none)"
+
+echo
+echo "== ecm built with the DSA port patch (1 = good) =="
+grep -c dsa_port_from_netdev "/lib/modules/$(uname -r)/ecm.ko" 2>/dev/null || echo "ecm.ko not found"
+
+echo
+echo "== nss driver debugfs =="
+ls /sys/kernel/debug/qca-nss-drv/ 2>/dev/null || echo "(no debugfs)"
+
+echo
+echo "== nss stats (first lines) =="
+for f in /sys/kernel/debug/qca-nss-drv/stats/*; do
+	[ -f "$f" ] || continue
+	echo "--- $f"
+	head -n 6 "$f" 2>/dev/null
+done
+
+echo
+echo "== ecm connections =="
+if [ -x /usr/sbin/ecm_dump.sh ]; then
+	ecm_dump.sh 2>/dev/null | head -n 25
+else
+	cat /sys/kernel/debug/ecm/ecm_db/connection_count 2>/dev/null || echo "(no ecm debugfs)"
+fi
+
+echo
+echo "== radios =="
+iwinfo 2>/dev/null | head -n 20
+
+echo
+echo "== memory =="
+free -m 2>/dev/null
+
+echo
+echo "== nss log =="
+logread -e nss 2>/dev/null | tail -n 25

@@ -1,0 +1,283 @@
+#
+# Build NSS firmware for CMCC RAX3000Q (IPQ5018 + QCN6122)
+#
+# Base:    kuncy7/openwrt-nss-edma @ c3po-tag-8021q (Linux 6.18, apk, qualcommax/ipq50xx)
+# NSS:     Wi-Fi offload (ath11k NSS patches) + NAT offload (qca-nss-ecm) on by default
+# Theme:   luci-theme-7dollar
+# Content: upstream default packages only - no third-party LuCI plugins
+#
+# Ported board bits that the base tree does not carry yet:
+#   - board-data/cmcc_rax3000q/board-cmcc_rax3000q.{ipq5018,qcn6122}  (ath11k BDF)
+#   - files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q         (cal extraction)
+#
+
+name: Build RAX3000Q NSS
+
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      ssh:
+        description: 'SSH connection to Actions'
+        required: false
+        default: 'false'
+        type: boolean
+      runner:
+        description: 'Runner label (switch to ubuntu-26.04 if host tools are too old)'
+        required: false
+        default: 'ubuntu-24.04'
+        type: string
+  schedule:
+    - cron: 0 8 * * 2
+
+concurrency:
+  group: build-rax3000q-nss
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/kuncy7/openwrt-nss-edma
+  REPO_BRANCH: c3po-tag-8021q
+  CONFIG_FILE: configs/ipq50xx-nss.config
+  THEME_URL: https://github.com/itsmaiGe/luci-theme-7dollar
+  THEME_BRANCH: main
+  TARGET_PATH: qualcommax/ipq50xx
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        df -h
+        echo "Removing large directories"
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                    /usr/local/share/boost /usr/local/lib/node_modules
+        df -h
+        sudo -E apt-get -qq update
+        sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+          g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+          libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5 \
+          libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lld llvm lrzsz mkisofs msmtp \
+          nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+          python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+          texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+        sudo -E apt-get -qq autoremove --purge
+        sudo -E apt-get -qq clean
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown $USER:$GROUPS /workdir
+
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+
+    - name: Record base revision
+      run: |
+        cd openwrt
+        sha=$(git rev-parse HEAD)
+        echo "BASE_SHA=$sha" >> $GITHUB_ENV
+        echo "Base: $REPO_URL @ $REPO_BRANCH ($sha)" >> $GITHUB_STEP_SUMMARY
+        git log -1 --format='%h %ad %s' --date=short | tee -a $GITHUB_STEP_SUMMARY
+
+    - name: Enable build ccache
+      uses: klever1988/cachewrtbuild@main
+      with:
+        ccache: 'true'
+        mixkey: 'ipq50xx-nss-618'
+        prefix: ${{ github.workspace }}/openwrt
+
+    - name: Update feeds
+      run: cd openwrt && ./scripts/feeds update -a
+
+    - name: Add 7Dollar theme
+      run: |
+        cd openwrt
+        git clone --depth 1 -b $THEME_BRANCH $THEME_URL feeds/luci/themes/luci-theme-7dollar
+        test -f feeds/luci/themes/luci-theme-7dollar/Makefile
+
+    - name: Install feeds
+      run: cd openwrt && ./scripts/feeds install -a
+
+    - name: Verify NSS feed is present
+      run: |
+        cd openwrt
+        ./scripts/feeds list -r nss | grep -q qca-nss-drv \
+          || { echo "::error::NSS feed missing (kuncy7/nss-packages@ipq50xx-rebase)"; exit 1; }
+
+    - name: Port RAX3000Q board support
+      run: |
+        cd openwrt
+
+        # 1) ath11k board data (BDF). Not carried by the upstream qca-wireless repo,
+        #    taken from the QSDK 5.4 port.
+        mkdir -p package/firmware/ipq-wifi/files
+        cp "$GITHUB_WORKSPACE"/board-data/cmcc_rax3000q/board-cmcc_rax3000q.* \
+           package/firmware/ipq-wifi/files/
+
+        # 2) register the board in the ipq-wifi package.
+        #    Anchored on the ALLWIFIBOARDS definition itself, not on a neighbour
+        #    entry, so an upstream list edit cannot silently skip the insert.
+        grep -q 'cmcc_rax3000q' package/firmware/ipq-wifi/Makefile || \
+          perl -0pi -e 's/^ALLWIFIBOARDS:=[ \t]*\\\n/ALLWIFIBOARDS:= \\\n\tcmcc_rax3000q \\\n/m' \
+            package/firmware/ipq-wifi/Makefile
+        grep -q 'cmcc_rax3000q' package/firmware/ipq-wifi/Makefile \
+          || { echo "::error::could not register cmcc_rax3000q in ipq-wifi"; exit 1; }
+
+        # 3) cal extraction for this board lives in files/etc/hotplug.d/firmware/
+        #    12-ath11k-caldata-rax3000q (copied with files/ below)
+
+    - name: Load custom files and configuration
+      run: |
+        if [ -e files ]; then
+          mv files openwrt/files
+          # git on Windows/checkout may drop the exec bit: hotplug, uci-defaults
+          # and sbin scripts must be executable inside the image
+          find openwrt/files/etc/uci-defaults openwrt/files/etc/hotplug.d openwrt/files/usr/sbin \
+            -type f -exec chmod 0755 {} \;
+        fi
+
+        cd openwrt
+
+        # NSS knobs are taken from the base tree's own validated CI config, so a
+        # package or symbol rename upstream cannot silently drop the plane.
+        # The seed then fixes the device, the minimal package set and the theme.
+        base_ci=.github/ci/ipq50xx/common.config
+        if [ -f "$base_ci" ]; then
+          grep -Ev '^CONFIG_TARGET_|^# CONFIG_TARGET_|^CONFIG_PACKAGE_sqm-scripts|^CONFIG_PACKAGE_tc-full|^CONFIG_PACKAGE_ip-full|^CONFIG_PACKAGE_iperf3|^CONFIG_PACKAGE_dumpimage|^CONFIG_PACKAGE_ATH_DEBUG|^CONFIG_AUTOREMOVE' \
+            "$base_ci" > /tmp/nss-base.config
+          echo "::notice::NSS knob base: $base_ci ($(wc -l < /tmp/nss-base.config) lines)"
+        else
+          echo "::warning::$base_ci not found - building from the seed alone"
+          : > /tmp/nss-base.config
+        fi
+
+        cat /tmp/nss-base.config "$GITHUB_WORKSPACE/$CONFIG_FILE" > .config
+        echo "--- seed .config ($(wc -l < .config) lines) ---"
+        make defconfig
+
+    - name: Verify critical symbols survived defconfig
+      run: |
+        cd openwrt
+        fail=0
+        for s in \
+          CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_cmcc_rax3000q=y \
+          CONFIG_PACKAGE_nss-tools-dwmac=y \
+          CONFIG_PACKAGE_nss-firmware=y \
+          CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y \
+          CONFIG_ATH11K_NSS_SUPPORT=y \
+          CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y \
+          CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y \
+          CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
+          CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \
+          CONFIG_PACKAGE_luci-theme-7dollar=y ; do
+          grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
+        done
+        if [ "$fail" = 1 ]; then
+          echo "--- NSS/theme related symbols in .config ---"
+          grep -E 'nss|NSS|7dollar|rax3000q|qcn6122' .config | sort
+          echo "--- packages installed from the nss feed ---"
+          ls package/feeds/nss/ 2>/dev/null || echo "(none)"
+          echo "--- ipq-wifi board registration ---"
+          grep -n 'cmcc_rax3000q' package/firmware/ipq-wifi/Makefile || true
+          ls package/firmware/ipq-wifi/files/ 2>/dev/null || true
+          exit 1
+        fi
+
+    - name: SSH connection to Actions
+      uses: owenthereal/action-upterm@v1
+      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
+
+    - name: Download package
+      run: |
+        cd openwrt
+        make download -j8 || make download -j1 V=s
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile the firmware
+      run: |
+        cd openwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 V=s
+
+    - name: Collect images
+      run: |
+        cd openwrt
+        ls -lh bin/targets/*/*/ || true
+        # no factory image on this tree: sysupgrade (and initramfs) only
+        find bin/targets -maxdepth 3 -type f \
+          \( -name '*.sysupgrade.bin' -o -name '*initramfs*' -o -name 'sha256sums' \) \
+          -printf '%p  %s bytes\n' | sort
+        test -n "$(find bin/targets -name '*.sysupgrade.bin' -print -quit)" \
+          || { echo "::error::no sysupgrade image produced"; exit 1; }
+
+    - name: Upload bin directory
+      uses: actions/upload-artifact@v4
+      with:
+        name: RAX3000Q_NSS_bin_${{ github.run_number }}
+        path: openwrt/bin
+        if-no-files-found: warn
+
+    - name: Organize files
+      id: organize
+      if: (!cancelled())
+      run: |
+        cd openwrt/bin/targets/*/*
+        rm -rf packages
+        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Generate release tag
+      id: tag
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      run: |
+        echo "release_tag=RAX3000Q-NSS-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        {
+          echo "Base: \`$REPO_URL\` @ \`$REPO_BRANCH\` (\`$BASE_SHA\`, Linux 6.18, qualcommax/ipq50xx)"
+          echo
+          echo "- Wi-Fi NSS offload + NAT NSS (ECM) enabled by default"
+          echo "- Theme: luci-theme-7dollar"
+          echo "- Upstream default packages only, no third-party plugins"
+          echo
+          echo "**Sysupgrade only** - this tree produces no factory image."
+          echo "First install on a board running another OpenWrt: boot an initramfs image, then sysupgrade."
+        } > release.txt
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v2
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: ${{ env.FIRMWARE }}/*
+
+    - name: Delete old workflow runs
+      uses: Mattraks/delete-workflow-runs@main
+      with:
+        retain_days: 1
+        keep_minimum_runs: 3
+
+    - name: Remove old releases
+      uses: dev-drprasad/delete-older-releases@v0.3.4
+      if: (!cancelled())
+      with:
+        keep_latest: 5
+        delete_tags: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
