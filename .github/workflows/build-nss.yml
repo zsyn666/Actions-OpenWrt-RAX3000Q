@@ -65,20 +65,26 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        # Self-hosted runners usually run the job as root inside a container that
-        # has no sudo at all; GitHub-hosted runners need sudo. Handle both.
-        if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=; fi
-        echo "sudo: ${SUDO:-<none, running as root>}"
+        # Self-hosted act_runner jobs run as root inside a container that has no
+        # sudo at all; GitHub-hosted runners need sudo. Use a function, not a
+        # variable prefix - an empty "$SUDO -E ..." would run "-E" as a command.
+        if command -v sudo >/dev/null 2>&1; then
+          as_root() { sudo "$@"; }
+          echo "privileges: sudo"
+        else
+          as_root() { "$@"; }
+          echo "privileges: already root (no sudo in image)"
+        fi
 
         df -h
         echo "Removing large directories"
         for d in /usr/share/dotnet /usr/local/lib/android /opt/ghc \
                  /usr/local/share/boost /usr/local/lib/node_modules; do
-          [ -d "$d" ] && $SUDO rm -rf "$d"
+          [ -d "$d" ] && as_root rm -rf "$d"
         done
         df -h
 
-        $SUDO -E apt-get -qq update
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq update
         PKGS="ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
           bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
           g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
@@ -89,22 +95,21 @@ jobs:
           texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd"
         # bulk install first; if one name does not exist on this base image,
         # fall back to per-package so a single miss cannot abort the build
-        if ! $SUDO -E apt-get install -y $PKGS; then
+        if ! as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y $PKGS; then
           echo "::warning::bulk apt install failed, retrying per package"
           for p in $PKGS; do
-            $SUDO -E apt-get install -y "$p" || echo "::warning::unavailable: $p"
+            as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$p" \
+              || echo "::warning::unavailable: $p"
           done
         fi
 
-        $SUDO -E apt-get -qq clean
-        command -v timedatectl >/dev/null 2>&1 && $SUDO timedatectl set-timezone "$TZ" || true
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq clean
+        if command -v timedatectl >/dev/null 2>&1; then as_root timedatectl set-timezone "$TZ" || true; fi
 
         # OpenWrt refuses to build from a path containing spaces and wants a
         # writable workdir; /workdir is outside the checkout so it survives steps.
-        if [ -w / ] || [ -n "$SUDO" ]; then
-          $SUDO mkdir -p /workdir
-          $SUDO chown "$(id -u):$(id -g)" /workdir
-        fi
+        as_root mkdir -p /workdir
+        as_root chown "$(id -u):$(id -g)" /workdir
         echo "workdir: $(ls -ld /workdir 2>/dev/null)"
 
     - name: Clone source code
@@ -124,6 +129,9 @@ jobs:
 
     - name: Enable build ccache
       uses: klever1988/cachewrtbuild@main
+      # pure speed-up: if the cache service is unavailable (e.g. a self-hosted
+      # Gitea without the cache backend) the build must still run
+      continue-on-error: true
       with:
         ccache: 'true'
         mixkey: 'ipq50xx-nss-618'
@@ -293,8 +301,12 @@ jobs:
       if: inputs.mode != 'config'
       run: |
         cd openwrt
-        echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 V=s
+        # parallel jobs scaled to RAM: a 4-core / 7 GB box OOMs at -j4
+        jobs=$(nproc)
+        mem_gb=$(free -g | awk '/^Mem:/{print $2}')
+        if [ "${mem_gb:-0}" -lt 10 ] && [ "$jobs" -gt 2 ]; then jobs=2; fi
+        echo "compiling with -j$jobs (nproc=$(nproc), ram=${mem_gb}G)"
+        make -j"$jobs" || make -j1 V=s
 
     - name: Collect images
       if: inputs.mode != 'config'
