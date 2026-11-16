@@ -574,7 +574,11 @@ jobs:
         cat sha256sums 2>/dev/null || true
 
     - name: Upload bin directory
-      uses: actions/upload-artifact@v4
+      # artifact v4 talks to an API Gitea's act_runner does not implement
+      # ("upload-artifact@v4+ are not currently supported on GHES"); v3 does.
+      # The release below is the deliverable, so this stays best-effort.
+      uses: actions/upload-artifact@v3
+      continue-on-error: true
       if: inputs.mode != 'config'
       with:
         name: RAX3000Q_NSS_bin_${{ github.run_number }}
@@ -663,7 +667,7 @@ jobs:
           echo "**RAM**: 256 MB（\`NSS_MEM_PROFILE_LOW\` + \`ATH11K_MEM_PROFILE_256M\`）"
           echo "**IP**: \`192.168.1.1\` · 4×GE (qca8337 DSA)"
           echo "**Packages**: 上游默认包 + 7Dollar 主题，无第三方插件；刷完执行 \`nss-check\` 自检"
-        } > release.txt
+        } > "$GITHUB_WORKSPACE/release.txt"
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload firmware to release
@@ -673,11 +677,13 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
+        body_path: ${{ github.workspace }}/release.txt
         files: ${{ env.FIRMWARE }}/*
 
     - name: Delete old workflow runs
       uses: Mattraks/delete-workflow-runs@main
+      # GitHub-only API; a failure here must not fail the build
+      continue-on-error: true
       if: inputs.mode != 'config'
       with:
         retain_days: 1
@@ -685,6 +691,8 @@ jobs:
 
     - name: Remove old releases
       uses: dev-drprasad/delete-older-releases@v0.3.4
+      # "Bad credentials" on Gitea (the job token has no repo-delete scope)
+      continue-on-error: true
       if: inputs.mode != 'config' && !cancelled()
       with:
         keep_latest: 5
