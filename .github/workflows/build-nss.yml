@@ -624,7 +624,7 @@ jobs:
           echo "### 📋 Build Information"
           echo
           echo "**Build ID**: \`${{ github.run_number }}\`"
-          echo "**Build Date**: \`$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')\`"
+          echo "**Build Date**: \`$(TZ=CST-8 date '+%Y-%m-%d %H:%M:%S') CST\`"
           echo "**Source**: \`$REPO_URL @ $REPO_BRANCH\` (\`${BASE_SHA::12}\`)"
           echo "**Kernel**: Linux ${kver:-6.18} · OpenWrt SNAPSHOT · apk"
           echo
@@ -697,22 +697,7 @@ jobs:
         body_path: ${{ github.workspace }}/release.txt
         files: ${{ env.FIRMWARE }}/*
 
-    - name: Delete old workflow runs
-      uses: Mattraks/delete-workflow-runs@main
-      # GitHub-only API; a failure here must not fail the build
-      continue-on-error: true
-      if: inputs.mode != 'config'
-      with:
-        retain_days: 1
-        keep_minimum_runs: 3
-
-    - name: Remove old releases
-      uses: dev-drprasad/delete-older-releases@v0.3.4
-      # "Bad credentials" on Gitea (the job token has no repo-delete scope)
-      continue-on-error: true
-      if: inputs.mode != 'config' && !cancelled()
-      with:
-        keep_latest: 5
-        delete_tags: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    # Housekeeping that existed for GitHub (run/release pruning) is gone on
+    # purpose: both actions need GitHub-only API scopes and failed here with
+    # "Bad credentials" while adding nothing - the release tag is stable and
+    # gets replaced on every build, so there is nothing to prune.
