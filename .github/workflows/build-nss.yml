@@ -236,7 +236,7 @@ jobs:
         {
           echo "## Config dry run - no image built"
           echo '```'
-          grep -E '^(CONFIG_TARGET_qualcommax|CONFIG_PACKAGE_nss|CONFIG_PACKAGE_kmod-qca-nss|CONFIG_NSS_|CONFIG_PACKAGE_MAC80211_NSS|CONFIG_ATH11K|CONFIG_PACKAGE_luci-theme|CONFIG_PACKAGE_ipq-wifi|CONFIG_PACKAGE_ath11k-firmware)' .config | sort
+          grep -E '^(CONFIG_TARGET_qualcommax|CONFIG_PACKAGE_nss|CONFIG_PACKAGE_kmod-qca-nss|CONFIG_NSS_|CONFIG_PACKAGE_MAC80211_NSS|CONFIG_ATH11K|CONFIG_PACKAGE_luci-theme|CONFIG_PACKAGE_ipq-wifi|CONFIG_PACKAGE_ath11k-firmware)' .config | sort || true
           echo '```'
         } >> $GITHUB_STEP_SUMMARY
 
