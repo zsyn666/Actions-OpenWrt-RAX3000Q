@@ -218,6 +218,7 @@ jobs:
           CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y \
           CONFIG_ATH11K_NSS_SUPPORT=y \
           CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y \
+          CONFIG_NSS_DRV_PPPOE_ENABLE=y \
           CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y \
           CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
           CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \

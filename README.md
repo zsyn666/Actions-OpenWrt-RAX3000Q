@@ -54,6 +54,20 @@ runner 默认 `ubuntu-24.04`，可在手动触发时用 `runner` 输入改成 `u
   校验时用 `^CONFIG_PACKAGE_nss-tools[a-z0-9-]*=y` 匹配任意变体。
 - **主题直接放进 `package/`**：不依赖 `feeds install -a` 去发现"在 `feeds update` 之后才出现"的目录。
 
+### 符号核对（离线，对真实上游树）
+
+把基线树（`c3po-tag-8021q`）、NSS feed（`ipq50xx-rebase`）、LuCI（`master`）稀疏克隆到本地后，
+逐一核对种子里 32 个符号的定义位置，结论：
+
+- 全部有定义（`nss-tools-dwmac` 在树内 `package/nss/nss-tools/Makefile`；
+  `nss-firmware`/`qca-nss-drv` 系列在 feed；`ath11k-firmware-ipq5018-qcn6122` 在树内 `package/firmware/`）。
+- **PPPoE 需要两个开关**：`CONFIG_NSS_DRV_PPPOE_ENABLE`（编译进驱动，默认 `n`）
+  + `CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe`（连接管理器）。后者带 `+@NSS_DRV_PPPOE_ENABLE`，
+  不开前者时**包根本不可选、defconfig 会静默丢弃**，表现为"能连上但永不卸载、日志无提示"。
+  基线树自带的 CI 配置只设了后者 —— 本仓库两个都设。
+- `nss-tools-dwmac` 硬依赖 `+ip-full`，所以 `ip-full` 无法从"最精简"里去掉（依赖解析会加回来）。
+- `luci` 是 LuCI collection 包（`LUCI_BASENAME:=luci`），自带 `luci-app-package-manager`。
+
 ### 离线自检
 
 改动工作流或配置后可先本地复核（不需要 Linux 构建机）：
