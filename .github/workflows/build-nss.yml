@@ -180,11 +180,15 @@ jobs:
     - name: Load custom files and configuration
       run: |
         if [ -e files ]; then
-          mv files openwrt/files
+          # merge instead of mv: harmless if the base tree ever grows its own files/
+          mkdir -p openwrt/files
+          cp -a files/. openwrt/files/
           # git on Windows/checkout may drop the exec bit: hotplug, uci-defaults
           # and sbin scripts must be executable inside the image
           find openwrt/files/etc/uci-defaults openwrt/files/etc/hotplug.d openwrt/files/usr/sbin \
             -type f -exec chmod 0755 {} \;
+          test -f openwrt/files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
+            || { echo "::error::caldata hotplug script did not land in openwrt/files"; exit 1; }
         fi
 
         cd openwrt

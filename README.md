@@ -67,6 +67,12 @@ runner 默认 `ubuntu-24.04`，可在手动触发时用 `runner` 输入改成 `u
   基线树自带的 CI 配置只设了后者 —— 本仓库两个都设。
 - `nss-tools-dwmac` 硬依赖 `+ip-full`，所以 `ip-full` 无法从"最精简"里去掉（依赖解析会加回来）。
 - `luci` 是 LuCI collection 包（`LUCI_BASENAME:=luci`），自带 `luci-app-package-manager`。
+- **BDF 安装路径已按真实 Makefile 核对**：`ipq-wifi-install-ath11-one-to` 把
+  `board-*.ipq5018` → `/lib/firmware/ath11k/IPQ5018/hw1.0/board-2.bin`、
+  `board-*.qcn6122` → `/lib/firmware/ath11k/QCN6122/hw1.0/board-2.bin`，与 caldata 脚本路径一致；
+  `generate-ipq-wifi-package` 生成 `ipq-wifi-cmcc_rax3000q`。
+- **主题兼容性**：7Dollar 带 `ucode/template`，`luci.mk` 因此要求 `ucode >= 2026.02.27`；
+  树内 ucode 是 `2026-10-28`，满足。
 
 ### 离线自检
 
