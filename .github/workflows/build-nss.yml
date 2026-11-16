@@ -56,6 +56,10 @@ jobs:
     runs-on: ${{ inputs.runner || 'owrt' }}
     permissions:
       contents: write
+    env:
+      # act_runner job containers run as root; several autoconf-based host tools
+      # (tar first) refuse to configure as root without this.
+      FORCE_UNSAFE_CONFIGURE: 1
 
     steps:
     - name: Checkout
