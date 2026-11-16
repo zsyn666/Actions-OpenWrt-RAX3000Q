@@ -11,6 +11,7 @@ CMCC RAX3000Q（IPQ5018 + QCN6122）固件构建，GitHub Actions 出包。
 | 项目 | 值 |
 |---|---|
 | 源码 | [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) @ `c3po-tag-8021q` |
+| 版本 | OpenWrt **SNAPSHOT**（main 主线；`include/version.mk` 里 `VERSION_NUMBER` 默认 `SNAPSHOT`，非编号发布分支） |
 | 内核 | Linux 6.18，`qualcommax/ipq50xx`，apk 包管理 |
 | NSS 数据面 | `nss-tools-dwmac` + `qca-nss-drv` + `qca-nss-ecm`（NAT 卸载） |
 | NSS 无线 | `MAC80211_NSS_SUPPORT` + `ATH11K_NSS_SUPPORT`（Wi-Fi 卸载，默认 `wifi_offload=1`） |
@@ -115,7 +116,7 @@ OpenWrt 21.02 + QSDK 5.4 内核（[kkstone/immortalwrt-ipq50xx](https://github.c
 
 ## 致谢
 
-- [kuncy7/openwrt-nss-edema](https://github.com/kuncy7/openwrt-nss-edema) — 当前基线
+- [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma) — 当前基线
 - [kkstone/immortalwrt-ipq50xx](https://github.com/kkstone/immortalwrt-ipq50xx) — 21.02 基线、BDF 与 caldata 偏移
 - [itsmaiGe/luci-theme-7dollar](https://github.com/itsmaiGe/luci-theme-7dollar) — 主题
 - [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) — 工作流骨架

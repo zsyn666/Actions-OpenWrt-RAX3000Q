@@ -132,16 +132,26 @@ jobs:
     - name: Discover NSS runtime package
       run: |
         cd openwrt
-        # The package that arms the plane is called nss-tools-dwmac on the
-        # revisions seen so far; do not hardcode it, use what the feed ships.
-        pkg=$(ls -d package/feeds/nss/nss-tools* 2>/dev/null | xargs -r -n1 basename | sort | head -1)
+        # The package that arms the plane is nss-tools-dwmac, defined in the
+        # tree itself (package/nss/nss-tools/Makefile, DEPENDS @TARGET_qualcommax_ipq50xx),
+        # not in the feed. Read the real package definitions so a rename
+        # upstream is inherited instead of silently disabling the offload.
+        pkgs=$(grep -rhoE '^define Package/nss-tools[a-z0-9-]*' \
+                 package/nss/*/Makefile package/feeds/nss/*/Makefile 2>/dev/null \
+               | sed 's|define Package/||' | sort -u)
+        echo "NSS runtime candidates: $(echo $pkgs)"
+        pkg=$(echo "$pkgs" | grep -x 'nss-tools-dwmac' || echo "$pkgs" | head -1)
         [ -n "${pkg:-}" ] || pkg=nss-tools-dwmac
         echo "NSS_RUNTIME=$pkg" >> $GITHUB_ENV
         {
-          echo "### NSS feed contents"
+          echo "### NSS packages"
           echo "runtime package: \`$pkg\`"
           echo '```'
-          ls package/feeds/nss/ 2>/dev/null || echo "(empty)"
+          echo "${pkgs:-(none found)}"
+          echo '```'
+          echo "feed contents:"
+          echo '```'
+          ls package/feeds/nss/ 2>/dev/null || echo "(feed not installed)"
           echo '```'
         } >> $GITHUB_STEP_SUMMARY
 

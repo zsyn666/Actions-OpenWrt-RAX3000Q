@@ -69,9 +69,24 @@ grep -q 'NSS_DRV_VLAN_ENABLE=y' "$tmp/.config" && ok "NSS knobs inherited" || ba
 
 echo
 echo "== 6. NSS runtime discovery + symbol regex =="
-mkdir -p "$tmp/package/feeds/nss/nss-tools-dwmac" "$tmp/package/feeds/nss/qca-nss-drv"
-( cd "$tmp" && ls -d package/feeds/nss/nss-tools* 2>/dev/null | xargs -r -n1 basename | sort | head -1 ) \
-  | grep -qx 'nss-tools-dwmac' && ok "discovery finds nss-tools-dwmac" || bad "discovery failed"
+mkdir -p "$tmp/package/nss/nss-tools" "$tmp/package/feeds/nss/qca-nss-drv"
+cat > "$tmp/package/nss/nss-tools/Makefile" <<'EOF'
+PKG_NAME:=nss-tools
+define Package/nss-tools
+  DEPENDS:=@BROKEN
+endef
+define Package/nss-tools-dwmac
+  DEPENDS:=@(TARGET_qualcommax_ipq50xx) +kmod-qca-nss-drv
+endef
+EOF
+discovered=$(
+  cd "$tmp" && grep -rhoE '^define Package/nss-tools[a-z0-9-]*' \
+    package/nss/*/Makefile package/feeds/nss/*/Makefile 2>/dev/null \
+  | sed 's|define Package/||' | sort -u
+)
+echo "  candidates: $(echo $discovered | tr '\n' ' ')"
+echo "$discovered" | grep -qx 'nss-tools-dwmac' && ok "discovers nss-tools-dwmac" || bad "discovery failed"
+echo "$discovered" | grep -qx 'nss-tools' && ok "sees the ipq807x variant too (not picked)" || true
 for v in nss-tools-dwmac nss-tools nss-tools-edma; do
   echo "CONFIG_PACKAGE_${v}=y" | grep -qE '^CONFIG_PACKAGE_nss-tools[a-z0-9-]*=y' \
     && ok "regex accepts $v" || bad "regex rejects $v"
