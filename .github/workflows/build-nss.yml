@@ -124,6 +124,8 @@ jobs:
       working-directory: /workdir
       run: |
         df -hT $PWD
+        # a pre-seeded build tree may be owned by another uid than the job user
+        git config --global --add safe.directory /workdir/openwrt 2>/dev/null || true
         if [ -d /workdir/openwrt/.git ]; then
           # /workdir is a persistent host mount: reuse the previous build tree so
           # only changed packages are rebuilt (hours -> minutes)
