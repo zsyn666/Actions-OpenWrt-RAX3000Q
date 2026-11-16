@@ -384,7 +384,7 @@ jobs:
       run: |
         cd openwrt
         kdir=$(ls -d build_dir/target-*/linux-qualcommax_ipq50xx/linux-[0-9]* 2>/dev/null \
-               | grep -E '/linux-[0-9.]+$' | head -1)
+               | grep -E '/linux-[0-9.]+$' | head -1) || true
         if [ -z "$kdir" ] || [ ! -d staging_dir/toolchain-* ]; then
           echo "::notice::cold build tree - skipping DT pre-flight (the toolchain does not exist yet)"
           exit 0
@@ -392,29 +392,46 @@ jobs:
         make target/linux/prepare V=s >/tmp/prepare.log 2>&1 || { tail -50 /tmp/prepare.log; exit 1; }
         dts_dir=target/linux/qualcommax/dts
         dts="$dts_dir/ipq5018-rax3000q.dts"
+        # the kernel's own dtc is only built during the kernel compile, so use
+        # the one from device-tree-compiler that the job image carries
+        dtc_bin=$(command -v dtc || true)
+        if [ -z "$dtc_bin" ] && [ -x "$kdir/scripts/dtc/dtc" ]; then dtc_bin="$kdir/scripts/dtc/dtc"; fi
+        [ -n "$dtc_bin" ] || { echo "::error::no dtc available for the pre-flight"; exit 1; }
         cpp -nostdinc -x assembler-with-cpp \
           -I"$kdir/arch/arm64/boot/dts/qcom" \
           -I"$kdir/arch/arm64/boot/dts/qcom/include" \
           -I"$kdir/include/" \
           -I"$kdir/scripts/dtc/include-prefixes" \
           -undef -D__DTS__ -o /tmp/board.dtb.tmp "$dts"
-        "$kdir/scripts/dtc/dtc" -O dtb -i"$dts_dir/" \
+        "$dtc_bin" -O dtb -i"$dts_dir/" \
           -Wno-interrupt_provider -Wno-unique_unit_address -Wno-unit_address_vs_reg \
           -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address \
           -Wno-simple_bus_reg -o /tmp/board.dtb /tmp/board.dtb.tmp
-        "$kdir/scripts/dtc/dtc" -I dtb -O dts /tmp/board.dtb > /tmp/board.dts
+        "$dtc_bin" -I dtb -O dts /tmp/board.dtb > /tmp/board.dts 2>/tmp/board.warn
+        # dtc wraps long property values over several lines: check on one line
+        tr '\n\t' '  ' < /tmp/board.dts | tr -s ' ' > /tmp/board.flat
         for want in 'compatible = "qcom,ipq5018-wifi"' \
                     'compatible = "qcom,qcn6122-wifi"' \
                     'compatible = "qcom,nss-common"' \
                     'compatible = "qcom,nss"'; do
-          grep -q "$want" /tmp/board.dts || { echo "::error::DTB is missing: $want"; exit 1; }
+          grep -q "$want" /tmp/board.flat || { echo "::error::DTB is missing: $want"; cat /tmp/board.warn; exit 1; }
         done
         # both radios and the root PD must be enabled, in 256 MB firmware mode
-        [ "$(grep -c 'status = "okay"' /tmp/board.dts)" -ge 2 ] || { echo "::error::radios not enabled"; exit 1; }
-        grep -q 'qcom,ath11k-fw-memory-mode = <0x02>' /tmp/board.dts \
+        okays=$(grep -o 'status = "okay"' /tmp/board.flat | wc -l || true)
+        [ "${okays:-0}" -ge 2 ] || { echo "::error::radios not enabled ($okays okay nodes)"; exit 1; }
+        grep -q 'qcom,ath11k-fw-memory-mode = <0x02>' /tmp/board.flat \
           || { echo "::error::DTB is not in the 256 MB firmware memory mode"; exit 1; }
-        grep -q 'memory-region-names = "q6-region", "m3-region", "m3-dump"' /tmp/board.dts \
-          || { echo "::error::DTB lost the Q6 memory regions"; exit 1; }
+        # the Q6 carve-outs ath11k looks up by name (dtc prints a string list as
+        # one \0-separated string, so match the node names instead)
+        for node in 'q6-region-ipq5018@4c400000' 'm3-dump-ipq5018@4d100000' \
+                    'q6-region-qcn6122-1@4d200000' 'm3-dump-qcn6122-1@4df00000'; do
+          grep -q "$node" /tmp/board.flat \
+            || { echo "::error::DTB is missing the reserved-memory node $node"; exit 1; }
+        done
+        grep -q 'memory-region-names = "q6-region' /tmp/board.flat \
+          || { echo "::error::DTB lost the named Q6 memory regions"; exit 1; }
+        grep -q 'compatible = "qcom,nss"' /tmp/board.flat \
+          || { echo "::error::DTB has no NSS UBI32 node"; exit 1; }
         echo "::notice::board DTB compiles and carries both radios + the NSS nodes"
 
     - name: Config dry run summary
@@ -460,7 +477,7 @@ jobs:
         echo "::error::make -j$jobs failed (exit $rc) after $((SECONDS - started))s"
         grep -E 'ERROR: .* failed to build|Error [0-9]+$' /tmp/build.log | tail -10 || true
         # OpenWrt in -j mode buffers the failing component's output
-        for f in $(ls -t logs/*/*/error.txt logs/*/*/*/error.txt 2>/dev/null | head -3); do
+        for f in $(ls -t logs/*/*/error.txt logs/*/*/*/error.txt 2>/dev/null | head -3 || true); do
           echo "--- $f"; tail -40 "$f"
         done
         # A retry with V=s re-runs everything (V is part of the command key),
@@ -480,7 +497,7 @@ jobs:
         fail=0
         # 1) every image the release promises exists and is not a stub
         for pat in '*-squashfs-factory.ubi' '*-squashfs-sysupgrade.bin' '*-initramfs-*'; do
-          f=$(ls bin/targets/qualcommax/ipq50xx/$pat 2>/dev/null | head -1)
+          f=$(ls bin/targets/qualcommax/ipq50xx/$pat 2>/dev/null | head -1) || true
           if [ -z "$f" ]; then echo "::error::missing image: $pat"; fail=1; continue; fi
           sz=$(stat -c%s "$f")
           echo "$f  $sz bytes"
@@ -490,7 +507,8 @@ jobs:
         done
 
         # 2) the manifest must carry the whole offload plane + the board bits
-        man=$(ls bin/targets/qualcommax/ipq50xx/*.manifest | head -1)
+        man=$(ls bin/targets/qualcommax/ipq50xx/*.manifest 2>/dev/null | head -1) || true
+        [ -n "$man" ] || { echo "::error::no manifest produced"; fail=1; }
         for p in nss-tools-dwmac nss-firmware kmod-qca-nss-drv kmod-qca-nss-ecm \
                  kmod-qca8337-nss kmod-qca-dwmac-nss kmod-qca-dsa-nss \
                  kmod-qca-nss-drv-pppoe kmod-ath11k-ahb \
@@ -500,7 +518,8 @@ jobs:
         done
 
         # 3) the rootfs that goes into the image carries the board's runtime bits
-        root=$(ls -d build_dir/target-*/root-qualcommax 2>/dev/null | head -1)
+        root=$(ls -d build_dir/target-*/root-qualcommax 2>/dev/null | head -1) || true
+        [ -n "$root" ] || { echo "::error::no target rootfs was assembled"; exit 1; }
         for f in \
           lib/firmware/ath11k/IPQ5018/hw1.0/board-2.bin \
           lib/firmware/ath11k/QCN6122/hw1.0/board-2.bin \
@@ -534,13 +553,15 @@ jobs:
       run: |
         cd openwrt
         ls -lh bin/targets/*/*/ || true
-        find bin/targets -maxdepth 3 -type f \
-          \( -name '*.sysupgrade.bin' -o -name '*.factory.ubi' -o -name '*initramfs*' \) \
+        find bin/targets -maxdepth 4 -type f \
+          \( -name '*-sysupgrade.bin' -o -name '*factory.ubi' -o -name '*initramfs*' \) \
           -printf '%p  %s bytes\n' | sort
         # factory.ubi is the image the existing U-Boot flashes (KERNEL_IN_UBI);
-        # sysupgrade.bin is for a board already running OpenWrt
-        ubi=$(find bin/targets -name '*factory.ubi' -print -quit)
-        sys=$(find bin/targets -name '*.sysupgrade.bin' -print -quit)
+        # sysupgrade.bin is for a board already running OpenWrt. Note the real
+        # names are <...>-squashfs-sysupgrade.bin / -squashfs-factory.ubi: a
+        # '*.sysupgrade.bin' glob never matched them.
+        ubi=$(find bin/targets -name '*factory.ubi' -print -quit || true)
+        sys=$(find bin/targets -name '*-sysupgrade.bin' -print -quit || true)
         [ -n "$ubi" ] || echo "::error::no factory.ubi produced - cannot flash from the existing U-Boot"
         [ -n "$sys" ] || echo "::error::no sysupgrade image produced"
         [ -n "$ubi" ] && [ -n "$sys" ] || exit 1
@@ -549,7 +570,7 @@ jobs:
       if: inputs.mode != 'config'
       run: |
         cd openwrt/bin/targets/*/*
-        sha256sum *factory.ubi *.sysupgrade.bin *initramfs* 2>/dev/null > sha256sums || true
+        sha256sum *-factory.ubi *-sysupgrade.bin *initramfs* 2>/dev/null > sha256sums || true
         cat sha256sums 2>/dev/null || true
 
     - name: Upload bin directory
@@ -573,21 +594,49 @@ jobs:
       id: tag
       if: steps.organize.outputs.status == 'success' && !cancelled()
       run: |
-        echo "release_tag=6.18-cmcc_rax3000q-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-        cd openwrt/bin/targets/*/*
-        ubi=$(ls *factory.ubi 2>/dev/null | head -1)
-        sys=$(ls *.sysupgrade.bin 2>/dev/null | head -1)
+        cd openwrt/bin/targets/qualcommax/ipq50xx
+
+        # Release layout follows the sibling 360T7 build: one stable tag per
+        # board line (so the download URLs never move), and assets named
+        # <version>-<device>-<kind> with a per-device sha256sums file.
+        kver=$(sed -n 's/^kernel - \([0-9][0-9.]*\)~.*/\1/p' *.manifest 2>/dev/null | head -1 || true)
+        [ -n "$kver" ] || kver=$(ls -d ../../../../build_dir/target-*/linux-qualcommax_ipq50xx/linux-[0-9]* 2>/dev/null \
+                                  | sed 's|.*/linux-||' | head -1 || true)
+        dev=cmcc_rax3000q
+        prefix="${kver:-6.18}-$dev"
+        echo "release_tag=6.18-$dev" >> $GITHUB_OUTPUT
+
+        rm -rf release && mkdir -p release
+        cp ./*-squashfs-factory.ubi      "release/$prefix-squashfs-factory.ubi"
+        cp ./*-squashfs-sysupgrade.bin   "release/$prefix-squashfs-sysupgrade.bin"
+        cp ./*-initramfs-uImage.itb      "release/$prefix-initramfs-uImage.itb"
+        cp ./*.manifest                  "release/$prefix.manifest"
+        ( cd release && sha256sum "$prefix"-* > "sha256sums-$dev" )
+        # later steps upload $FIRMWARE/* : point it at the renamed set
+        echo "FIRMWARE=$PWD/release" >> $GITHUB_ENV
+        ls -lh release
+
         {
           echo "### 📋 Build Information"
           echo
+          echo "**Build ID**: \`${{ github.run_number }}\`"
           echo "**Build Date**: \`$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')\`"
-          echo "**Source**: \`$REPO_URL @ $REPO_BRANCH\` (\`$BASE_SHA\`)"
-          echo "**Kernel**: Linux 6.18 · OpenWrt SNAPSHOT · apk"
-          echo "**Target**: \`qualcommax/ipq50xx\` · profile \`cmcc_rax3000q\`"
+          echo "**Source**: \`$REPO_URL @ $REPO_BRANCH\` (\`${BASE_SHA::12}\`)"
+          echo "**Kernel**: Linux ${kver:-6.18} · OpenWrt SNAPSHOT · apk"
           echo
           echo "### 🎨 LuCI 主题"
           echo
           echo "默认 [7Dollar](https://github.com/itsmaiGe/luci-theme-7dollar)，构建时从上游 clone 后编入镜像。"
+          echo
+          echo "### 📦 镜像选择"
+          echo
+          echo "| 镜像 | 用途 | 文件名特征 |"
+          echo "| --- | --- | --- |"
+          echo "| factory.ubi | 现有 U-Boot（hzyitc）网页刷机，首次安装 | \`$prefix-squashfs-factory.ubi\` |"
+          echo "| sysupgrade.bin | 已在跑 OpenWrt，直接升级 | \`$prefix-squashfs-sysupgrade.bin\` |"
+          echo "| initramfs | RAM 启动 / 救砖，不写 flash | \`$prefix-initramfs-uImage.itb\` |"
+          echo
+          echo "校验：\`sha256sum -c sha256sums-$dev\`"
           echo
           echo "### ⚡ NSS 加速（默认开启）"
           echo
@@ -597,22 +646,23 @@ jobs:
           echo "| Wi-Fi 卸载（ath11k NSS） | \`MAC80211_NSS_SUPPORT\` + \`ATH11K_NSS_SUPPORT\`，\`wifi_offload=1\` |"
           echo "| PPPoE 卸载 | \`NSS_DRV_PPPOE_ENABLE\` + \`kmod-qca-nss-drv-pppoe\` |"
           echo
-          echo "### 💾 Flash 方式（兼容现有 U-Boot）"
+          echo "### 💾 刷机"
           echo
-          echo "| 场景 | 用哪个文件 |"
-          echo "| --- | --- |"
-          echo "| 现有 U-Boot（hzyitc）网页刷机 | \`$ubi\` |"
-          echo "| 已在跑 OpenWrt，直接升级 | \`$sys\` |"
+          echo "本机型沿用 \`KERNEL_IN_UBI\` 布局（内核在 UBI 的 kernel 卷里，与当前 21.02 固件一致），"
+          echo "分区表由 U-Boot 经 SMEM 提供，刷 \`factory.ubi\` 不会改动 U-Boot 本身。"
           echo
-          echo "本机型沿用 \`KERNEL_IN_UBI\` 布局（与当前 21.02 固件一致），分区表由 U-Boot 经 SMEM 提供，"
-          echo "刷 \`factory.ubi\` 不会改动 U-Boot 本身。"
+          echo "1. U-Boot（hzyitc）网页里刷 \`$prefix-squashfs-factory.ubi\`；"
+          echo "2. 起不来的话先刷 \`$prefix-initramfs-uImage.itb\` RAM 启动，再 \`sysupgrade\` 刷 sysupgrade.bin；"
+          echo "3. 跨大版本升级被拒时先 \`sysupgrade -T\` 确认只有版本告警，再 \`sysupgrade -F\` 一次。"
           echo
           echo "### 🔧 Firmware Information"
           echo
-          echo "- **Board**: CMCC RAX3000Q (IPQ5018 + QCN6122)"
-          echo "- **LAN/WAN**: 4×GE (qca8337)，LAN IP \`192.168.1.1\`"
-          echo "- **Packages**: 上游默认包 + 7Dollar 主题，无第三方插件"
-          echo "- **自检**: 刷完执行 \`nss-check\`"
+          echo "**Architecture**: \`aarch64_cortex-a53\`"
+          echo "**Target**: \`qualcommax/ipq50xx\` · profile \`cmcc_rax3000q\`"
+          echo "**Board**: CMCC RAX3000Q (IPQ5018 + QCN6122/QCN6102)"
+          echo "**RAM**: 256 MB（\`NSS_MEM_PROFILE_LOW\` + \`ATH11K_MEM_PROFILE_256M\`）"
+          echo "**IP**: \`192.168.1.1\` · 4×GE (qca8337 DSA)"
+          echo "**Packages**: 上游默认包 + 7Dollar 主题，无第三方插件；刷完执行 \`nss-check\` 自检"
         } > release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
