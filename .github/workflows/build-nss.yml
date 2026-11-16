@@ -313,12 +313,23 @@ jobs:
       run: |
         cd openwrt
         ls -lh bin/targets/*/*/ || true
-        # no factory image on this tree: sysupgrade (and initramfs) only
         find bin/targets -maxdepth 3 -type f \
-          \( -name '*.sysupgrade.bin' -o -name '*initramfs*' -o -name 'sha256sums' \) \
+          \( -name '*.sysupgrade.bin' -o -name '*.factory.ubi' -o -name '*initramfs*' \) \
           -printf '%p  %s bytes\n' | sort
-        test -n "$(find bin/targets -name '*.sysupgrade.bin' -print -quit)" \
-          || { echo "::error::no sysupgrade image produced"; exit 1; }
+        # factory.ubi is the image the existing U-Boot flashes (KERNEL_IN_UBI);
+        # sysupgrade.bin is for a board already running OpenWrt
+        ubi=$(find bin/targets -name '*factory.ubi' -print -quit)
+        sys=$(find bin/targets -name '*.sysupgrade.bin' -print -quit)
+        [ -n "$ubi" ] || echo "::error::no factory.ubi produced - cannot flash from the existing U-Boot"
+        [ -n "$sys" ] || echo "::error::no sysupgrade image produced"
+        [ -n "$ubi" ] && [ -n "$sys" ] || exit 1
+
+    - name: Checksums
+      if: inputs.mode != 'config'
+      run: |
+        cd openwrt/bin/targets/*/*
+        sha256sum *factory.ubi *.sysupgrade.bin *initramfs* 2>/dev/null > sha256sums || true
+        cat sha256sums 2>/dev/null || true
 
     - name: Upload bin directory
       uses: actions/upload-artifact@v4
@@ -341,16 +352,46 @@ jobs:
       id: tag
       if: steps.organize.outputs.status == 'success' && !cancelled()
       run: |
-        echo "release_tag=RAX3000Q-NSS-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        echo "release_tag=6.18-cmcc_rax3000q-$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        cd openwrt/bin/targets/*/*
+        ubi=$(ls *factory.ubi 2>/dev/null | head -1)
+        sys=$(ls *.sysupgrade.bin 2>/dev/null | head -1)
         {
-          echo "Base: \`$REPO_URL\` @ \`$REPO_BRANCH\` (\`$BASE_SHA\`, Linux 6.18, qualcommax/ipq50xx)"
+          echo "### 📋 Build Information"
           echo
-          echo "- Wi-Fi NSS offload + NAT NSS (ECM) enabled by default"
-          echo "- Theme: luci-theme-7dollar"
-          echo "- Upstream default packages only, no third-party plugins"
+          echo "**Build Date**: \`$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')\`"
+          echo "**Source**: \`$REPO_URL @ $REPO_BRANCH\` (\`$BASE_SHA\`)"
+          echo "**Kernel**: Linux 6.18 · OpenWrt SNAPSHOT · apk"
+          echo "**Target**: \`qualcommax/ipq50xx\` · profile \`cmcc_rax3000q\`"
           echo
-          echo "**Sysupgrade only** - this tree produces no factory image."
-          echo "First install on a board running another OpenWrt: boot an initramfs image, then sysupgrade."
+          echo "### 🎨 LuCI 主题"
+          echo
+          echo "默认 [7Dollar](https://github.com/itsmaiGe/luci-theme-7dollar)，构建时从上游 clone 后编入镜像。"
+          echo
+          echo "### ⚡ NSS 加速（默认开启）"
+          echo
+          echo "| 项 | 状态 |"
+          echo "| --- | --- |"
+          echo "| NAT 卸载（ECM） | \`nss-tools-dwmac\` + \`qca-nss-ecm\`，NSS FW 12.5-210 |"
+          echo "| Wi-Fi 卸载（ath11k NSS） | \`MAC80211_NSS_SUPPORT\` + \`ATH11K_NSS_SUPPORT\`，\`wifi_offload=1\` |"
+          echo "| PPPoE 卸载 | \`NSS_DRV_PPPOE_ENABLE\` + \`kmod-qca-nss-drv-pppoe\` |"
+          echo
+          echo "### 💾 Flash 方式（兼容现有 U-Boot）"
+          echo
+          echo "| 场景 | 用哪个文件 |"
+          echo "| --- | --- |"
+          echo "| 现有 U-Boot（hzyitc）网页刷机 | \`$ubi\` |"
+          echo "| 已在跑 OpenWrt，直接升级 | \`$sys\` |"
+          echo
+          echo "本机型沿用 \`KERNEL_IN_UBI\` 布局（与当前 21.02 固件一致），分区表由 U-Boot 经 SMEM 提供，"
+          echo "刷 \`factory.ubi\` 不会改动 U-Boot 本身。"
+          echo
+          echo "### 🔧 Firmware Information"
+          echo
+          echo "- **Board**: CMCC RAX3000Q (IPQ5018 + QCN6122)"
+          echo "- **LAN/WAN**: 4×GE (qca8337)，LAN IP \`192.168.1.1\`"
+          echo "- **Packages**: 上游默认包 + 7Dollar 主题，无第三方插件"
+          echo "- **自检**: 刷完执行 \`nss-check\`"
         } > release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
