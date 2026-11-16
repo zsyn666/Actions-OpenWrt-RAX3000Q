@@ -27,6 +27,14 @@ on:
         required: false
         default: 'ubuntu-24.04'
         type: string
+      mode:
+        description: 'full = build images; config = fast dry run (defconfig + symbol check only)'
+        required: false
+        default: full
+        type: choice
+        options:
+          - full
+          - config
   schedule:
     - cron: 0 8 * * 2
 
@@ -105,8 +113,12 @@ jobs:
     - name: Add 7Dollar theme
       run: |
         cd openwrt
-        git clone --depth 1 -b $THEME_BRANCH $THEME_URL feeds/luci/themes/luci-theme-7dollar
-        test -f feeds/luci/themes/luci-theme-7dollar/Makefile
+        # Straight into package/ so it does not depend on the feeds machinery
+        # noticing a directory that appeared after `feeds update`.
+        rm -rf package/luci-theme-7dollar
+        git clone --depth 1 -b $THEME_BRANCH $THEME_URL package/luci-theme-7dollar
+        rm -rf package/luci-theme-7dollar/.git
+        test -f package/luci-theme-7dollar/Makefile
 
     - name: Install feeds
       run: cd openwrt && ./scripts/feeds install -a
@@ -116,6 +128,22 @@ jobs:
         cd openwrt
         ./scripts/feeds list -r nss | grep -q qca-nss-drv \
           || { echo "::error::NSS feed missing (kuncy7/nss-packages@ipq50xx-rebase)"; exit 1; }
+
+    - name: Discover NSS runtime package
+      run: |
+        cd openwrt
+        # The package that arms the plane is called nss-tools-dwmac on the
+        # revisions seen so far; do not hardcode it, use what the feed ships.
+        pkg=$(ls -d package/feeds/nss/nss-tools* 2>/dev/null | xargs -r -n1 basename | sort | head -1)
+        [ -n "${pkg:-}" ] || pkg=nss-tools-dwmac
+        echo "NSS_RUNTIME=$pkg" >> $GITHUB_ENV
+        {
+          echo "### NSS feed contents"
+          echo "runtime package: \`$pkg\`"
+          echo '```'
+          ls package/feeds/nss/ 2>/dev/null || echo "(empty)"
+          echo '```'
+        } >> $GITHUB_STEP_SUMMARY
 
     - name: Port RAX3000Q board support
       run: |
@@ -165,7 +193,9 @@ jobs:
         fi
 
         cat /tmp/nss-base.config "$GITHUB_WORKSPACE/$CONFIG_FILE" > .config
-        echo "--- seed .config ($(wc -l < .config) lines) ---"
+        # select whatever the feed actually calls the runtime package
+        echo "CONFIG_PACKAGE_${NSS_RUNTIME:-nss-tools-dwmac}=y" >> .config
+        echo "--- seed .config ($(wc -l < .config) lines, runtime=${NSS_RUNTIME:-nss-tools-dwmac}) ---"
         make defconfig
 
     - name: Verify critical symbols survived defconfig
@@ -174,7 +204,6 @@ jobs:
         fail=0
         for s in \
           CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_cmcc_rax3000q=y \
-          CONFIG_PACKAGE_nss-tools-dwmac=y \
           CONFIG_PACKAGE_nss-firmware=y \
           CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y \
           CONFIG_ATH11K_NSS_SUPPORT=y \
@@ -185,6 +214,10 @@ jobs:
           CONFIG_PACKAGE_luci-theme-7dollar=y ; do
           grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
         done
+
+        # the runtime package name is feed-dependent: accept any nss-tools* variant
+        grep -qE '^CONFIG_PACKAGE_nss-tools[a-z0-9-]*=y' .config \
+          || { echo "::error::no nss-tools* runtime package selected (plane would never arm)"; fail=1; }
         if [ "$fail" = 1 ]; then
           echo "--- NSS/theme related symbols in .config ---"
           grep -E 'nss|NSS|7dollar|rax3000q|qcn6122' .config | sort
@@ -196,11 +229,23 @@ jobs:
           exit 1
         fi
 
+    - name: Config dry run summary
+      if: inputs.mode == 'config'
+      run: |
+        cd openwrt
+        {
+          echo "## Config dry run - no image built"
+          echo '```'
+          grep -E '^(CONFIG_TARGET_qualcommax|CONFIG_PACKAGE_nss|CONFIG_PACKAGE_kmod-qca-nss|CONFIG_NSS_|CONFIG_PACKAGE_MAC80211_NSS|CONFIG_ATH11K|CONFIG_PACKAGE_luci-theme|CONFIG_PACKAGE_ipq-wifi|CONFIG_PACKAGE_ath11k-firmware)' .config | sort
+          echo '```'
+        } >> $GITHUB_STEP_SUMMARY
+
     - name: SSH connection to Actions
       uses: owenthereal/action-upterm@v1
       if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
 
     - name: Download package
+      if: inputs.mode != 'config'
       run: |
         cd openwrt
         make download -j8 || make download -j1 V=s
@@ -208,12 +253,14 @@ jobs:
         find dl -size -1024c -exec rm -f {} \;
 
     - name: Compile the firmware
+      if: inputs.mode != 'config'
       run: |
         cd openwrt
         echo -e "$(nproc) thread compile"
         make -j$(nproc) || make -j1 V=s
 
     - name: Collect images
+      if: inputs.mode != 'config'
       run: |
         cd openwrt
         ls -lh bin/targets/*/*/ || true
@@ -226,6 +273,7 @@ jobs:
 
     - name: Upload bin directory
       uses: actions/upload-artifact@v4
+      if: inputs.mode != 'config'
       with:
         name: RAX3000Q_NSS_bin_${{ github.run_number }}
         path: openwrt/bin
@@ -233,7 +281,7 @@ jobs:
 
     - name: Organize files
       id: organize
-      if: (!cancelled())
+      if: inputs.mode != 'config' && !cancelled()
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
@@ -269,13 +317,14 @@ jobs:
 
     - name: Delete old workflow runs
       uses: Mattraks/delete-workflow-runs@main
+      if: inputs.mode != 'config'
       with:
         retain_days: 1
         keep_minimum_runs: 3
 
     - name: Remove old releases
       uses: dev-drprasad/delete-older-releases@v0.3.4
-      if: (!cancelled())
+      if: inputs.mode != 'config' && !cancelled()
       with:
         keep_latest: 5
         delete_tags: true

@@ -36,6 +36,23 @@ CI 随后会硬校验一批关键符号（`nss-tools-dwmac`、`nss-firmware`、`
 
 runner 默认 `ubuntu-24.04`，可在手动触发时用 `runner` 输入改成 `ubuntu-26.04`（上游 CI 用的是后者）。
 
+### 两种运行模式
+
+手动触发时的 `mode` 输入：
+
+| 模式 | 行为 | 耗时 |
+|---|---|---|
+| `full`（默认） | 完整编译并发布 release | 1~2 小时 |
+| `config` | 只跑到 `make defconfig` + 关键符号校验，把结果写进 job summary，不编译 | 5~10 分钟 |
+
+先用 `config` 模式确认配置层没问题，再跑 `full`，可以省掉大量无效等待。
+
+另外两个防猜测设计：
+
+- **NSS 运行时包名不硬编码**：构建时从 `package/feeds/nss/nss-tools*` 实际发现（当前为 `nss-tools-dwmac`），
+  校验时用 `^CONFIG_PACKAGE_nss-tools[a-z0-9-]*=y` 匹配任意变体。
+- **主题直接放进 `package/`**：不依赖 `feeds install -a` 去发现"在 `feeds update` 之后才出现"的目录。
+
 ### 相对上游补的板级支持
 
 该上游树已带 `cmcc_rax3000q` 的 DTS 与 `02_network`，但缺以下两项，由本仓库在构建时补上：
