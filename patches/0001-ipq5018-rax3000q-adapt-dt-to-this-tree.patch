@@ -1,0 +1,107 @@
+--- a/target/linux/qualcommax/dts/ipq5018-rax3000q.dts
++++ b/target/linux/qualcommax/dts/ipq5018-rax3000q.dts
+@@ -5,6 +5,7 @@
+ #include "ipq5018.dtsi"
+ #include "ipq5018-ess.dtsi"
+ #include "ipq5018-qcn6122.dtsi"
++#include "ipq5018-nss.dtsi"
+ 
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/input.h>
+@@ -14,6 +15,24 @@
+ 	model = "CMCC RAX3000Q";
+ 	compatible = "cmcc,rax3000q", "qcom,ipq5018";
+ 
++	/* Second radio (QCN6102 on PCIe1) runs as user PD 2 of the Q6. Its
++	 * firmware needs the same two carve-outs the other 256 MB ipq50xx
++	 * boards use: the Q6 region it is loaded into and its M3 dump area.
++	 * ath11k looks these up by name ("q6-region"/"m3-dump") on the wifi
++	 * node, so the layout has to match the &wifi1 block below.
++	 */
++	reserved-memory {
++		q6_region_qcn6122_1: q6-region-qcn6122-1@4d200000 {
++			reg = <0x0 0x4d200000 0x0 0xd00000>;
++			no-map;
++		};
++
++		m3_dump_qcn6122_1: m3-dump-qcn6122-1@4df00000 {
++			reg = <0x0 0x4df00000 0x0 0x100000>;
++			no-map;
++		};
++	};
++
+ 	aliases {
+ 		label-mac-device = <&gmac1>;
+ 
+@@ -318,39 +337,49 @@
+ 	};
+ };
+ 
+-//256M RAM is too small for ath11k, so WiFi is disabled to prevent OOM.
++/* 256 MiB of RAM: both radios run the Q6 in low-memory firmware mode and the
++ * NSS heap shrinks to 8 MiB, as on the other 256 MB ipq50xx boards in this
++ * tree (h3c_magic-*, cudy_p5, tplink_ax5x-256m).
++ *
++ * The base tree's ipq5018-qcn6122.dtsi is single-PD: the radios hang off the
++ * root PD (&q6v5_wcss) and ath11k starts them as user PD 1 (2.4 GHz) and 2
++ * (5 GHz), so no q6_wcss_pd1/pd2 labels exist here - those belong to the
++ * multi-PD device trees of upstream OpenWrt.
++ */
+ 
+ &q6v5_wcss {
+-	status = "disabled";
+-	/* The QCN6102 radio should map to UPD ID 2. Without       */
+-	/* bootargs, the firmware will expect it to be on UPD ID 3 */
+-
+-	boot-args = </*       type: */ 0x2 /* PCIE1 */
+-		     /*     length: */ 4
+-		     /*      PD id: */ 2
+-		     /* reset GPIO: */ 27
+-		     /*   reserved: */ 0 0>;
+-
++	/* QCN6102 on PCIe1 as user PD 2, reset on GPIO27 (stock mp02.1) */
++	boot-args = <0x2 4 2 27 0 0>;
++	status = "okay";
+ };
+ 
+ &wifi {
+-	// IPQ5018
+-	status = "disabled";
++	// IPQ5018 2.4 GHz
++	status = "okay";
+ 
+-	qcom,rproc = <&q6_wcss_pd1>;
++	qcom,rproc = <&q6v5_wcss>;
+ 	qcom,calibration-variant = "CMCC-RAX3000Q";
+-	qcom,ath11k-fw-memory-mode = <1>;
+-	qcom,bdf-addr = <0x4c400000>;
++	qcom,ath11k-fw-memory-mode = <2>;
++
++	ieee80211-freq-limit = <2400000 2483000>;
+ };
+ 
+ &wifi1 {
+-	// QCN6102 5G
+-	status = "disabled";
++	// QCN6102 5 GHz
++	status = "okay";
+ 
+-	qcom,rproc = <&q6_wcss_pd2>;
++	qcom,rproc = <&q6v5_wcss>;
+ 	qcom,userpd-subsys-name = "q6v5_wcss_userpd2";
+ 	qcom,calibration-variant = "CMCC-RAX3000Q";
+-	qcom,ath11k-fw-memory-mode = <1>;
+-	qcom,bdf-addr = <0x4d100000>;
+-	qcom,m3-dump-addr = <0x4df00000>;
++	qcom,ath11k-fw-memory-mode = <2>;
++
++	ieee80211-freq-limit = <5150000 5850000>;
++
++	memory-region = <&q6_region_qcn6122_1>, <&q6_region_ipq5018>, <&m3_dump_qcn6122_1>;
++	memory-region-names = "q6-region", "m3-region", "m3-dump";
++};
++
++/* 256 MiB of RAM: NSS heap 8 MiB, as in the stock reserved-memory */
++&nss_region {
++	reg = <0x0 0x40000000 0x0 0x800000>;
+ };

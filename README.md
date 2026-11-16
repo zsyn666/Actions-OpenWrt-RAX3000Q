@@ -87,7 +87,7 @@ bash scripts/verify-offline.sh
 
 ### 相对上游补的板级支持
 
-该上游树已带 `cmcc_rax3000q` 的 DTS 与 `02_network`，但缺以下两项，由本仓库在构建时补上：
+该上游树已带 `cmcc_rax3000q` 的 DTS 与 `02_network`，但缺以下三项，由本仓库在构建时补上：
 
 1. **ath11k BDF**：`board-data/cmcc_rax3000q/board-cmcc_rax3000q.{ipq5018,qcn6122}`
    在构建时复制进 `package/firmware/ipq-wifi/files/` 并注册到 `ALLWIFIBOARDS`，
@@ -95,16 +95,26 @@ bash scripts/verify-offline.sh
 2. **caldata 提取**：`files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q`
    补上上游 `11-ath11k-caldata` 缺失的本机型分支，偏移沿用 QSDK 5.4 移植：
    2.4G `0x1000`、5G(QCN6122) `0x26800`，长度 `0x20000`，来源 ART 分区。
+3. **板级设备树适配**：`patches/0001-ipq5018-rax3000q-adapt-dt-to-this-tree.patch`。
+   上游树把 `ipq5018-qcn6122.dtsi` 换成了单 PD 版本，而 `ipq5018-rax3000q.dts`
+   还是上游原样（引用 `q6_wcss_pd1/pd2`），**DTB 根本编译不过**：
+   `ERROR (phandle_references): Reference to non-existent node or label "q6_wcss_pd1"`
+   → `ERROR: target/linux failed to build.`。该 patch 把它改成与本树其它板一致的
+   单根 PD + 用户 PD 模型，并补上 NSS 节点与 256 MB 档位的 Q6 内存布局
+   （详见 `patches/README.md`）。工作流在编译前会先单独编译这张 DTB 做预检。
 
 ### 刷机
 
-**只有 sysupgrade 镜像，没有 factory 镜像**（该树的设计如此）。
+**产物**：`-squashfs-factory.ubi`（现有 hzyitc U-Boot 网页刷机用）、
+`-squashfs-sysupgrade.bin`（已在跑 OpenWrt 时升级用）、`-initramfs-uImage.itb`
+（RAM 启动/救砖），外加 `sha256sums` 与 `.manifest`。工作流出包后会校验这三类镜像
+都存在、大小没超 `IMAGE_SIZE`（59392k）。
 完整的刷机 / 自检 / 回滚步骤见 **[docs/FLASH.md](docs/FLASH.md)**，下面是最短路径。
 
 首次从其他 OpenWrt 迁移：
 
 1. 先在 U-Boot（[hzyitc U-Boot](https://github.com/hzyitc/openwrt-redmi-ax3000/issues/73#issuecomment-2259591683)）
-   下刷入任一 initramfs 镜像（本仓库 release 里带 `*initramfs*`），或先刷回旧版 21.02 固件；
+   下刷入 `*factory.ubi`（或任一 `*initramfs*` 镜像），或先刷回旧版 21.02 固件；
 2. 启动后 `sysupgrade` 刷入本 release 的 `openwrt-qualcommax-ipq50xx-cmcc_rax3000q-squashfs-sysupgrade.bin`；
 3. 跨大版本升级若被拒绝，先 `sysupgrade -T` 确认只有版本检查告警，再 `sysupgrade -F` 一次。
 
@@ -126,8 +136,12 @@ logread -e nss | tail -20             # 结尾应为 "NSS wired plane + ECM up"
 ### 已知风险
 
 - 上游 `cmcc_rax3000q` 未被其 CI 覆盖（其 release 分组里没有本机型），本仓库是首个验证者。
-- 内存档位按 512 MB（`NSS_MEM_PROFILE_MEDIUM` + `ATH11K_MEM_PROFILE_1G`）配置。
-  若实机 `free -m` 显示约 240 MB，需改为 `NSS_MEM_PROFILE_LOW` + `ATH11K_MEM_PROFILE_256M`。
+- 内存档位按 256 MB（`NSS_MEM_PROFILE_LOW` + `ATH11K_MEM_PROFILE_256M`，实机
+  `free -m` 约 240 MB）配置，工作流会硬校验这两个 choice 没被 `defconfig` 改回去。
+- 设备树把两个 radio 都打开了（上游原样是关的）。若实机 5G 起不来，先看
+  `logread -e ath11k`：`user PD 2` 起不来说明复位 GPIO（27）与实机不符；
+  `segment outside memory range` 说明 Q6 内存布局要调（对照
+  `ipq5018-magic-mp02.dtsi`，同一参考设计）。
 - 上游为个人维护的活跃分支，建议跑通后把 `REPO_BRANCH` 固定到具体 release tag 对应的 commit。
 
 ## 旧构建（`Build OpenWrt 21.02 (legacy)`）

@@ -254,6 +254,44 @@ jobs:
         # 3) cal extraction for this board lives in files/etc/hotplug.d/firmware/
         #    12-ath11k-caldata-rax3000q (copied with files/ below)
 
+    - name: Adapt RAX3000Q device tree to this tree
+      run: |
+        cd openwrt
+
+        # The base tree carries upstream's ipq5018-rax3000q.dts unchanged, but
+        # its ipq5018-qcn6122.dtsi is single-PD: the board DTS still points at
+        # q6_wcss_pd1/pd2, which do not exist here, and the DTB does not even
+        # compile:
+        #   ipq5018.dtsi: ERROR (phandle_references): /soc@0/wifi@c000000:
+        #       Reference to non-existent node or label "q6_wcss_pd1"
+        #   ERROR: Input tree has errors, aborting
+        #   ERROR: target/linux failed to build.
+        # patches/ adapts it to the root-PD + user-PD model every other board
+        # in this tree uses, and adds the NSS nodes the offload plane needs.
+        shopt -s nullglob
+        patches=( "$GITHUB_WORKSPACE"/patches/*.patch )
+        [ ${#patches[@]} -gt 0 ] || { echo "::error::no board DT patches in patches/"; exit 1; }
+        for p in "${patches[@]}"; do
+          echo "applying $(basename "$p")"
+          if ! git apply --check "$p"; then
+            echo "::error::$(basename "$p") no longer applies - the base tree changed the board DT"
+            sed -n '/^&q6v5_wcss/,/^};/p' target/linux/qualcommax/dts/ipq5018-rax3000q.dts
+            exit 1
+          fi
+          git apply "$p"
+        done
+
+        dt=target/linux/qualcommax/dts/ipq5018-rax3000q.dts
+        grep -q '^#include "ipq5018-nss.dtsi"' "$dt" \
+          || { echo "::error::board DT does not include ipq5018-nss.dtsi - NSS nodes would be missing"; exit 1; }
+        ! grep -q 'q6_wcss_pd[0-9]' "$dt" \
+          || { echo "::error::board DT still references a multi-PD label"; exit 1; }
+        grep -q 'q6_region_qcn6122_1' "$dt" \
+          || { echo "::error::board DT lost the second radio's Q6 region"; exit 1; }
+        grep -q 'qcom,ath11k-fw-memory-mode = <2>' "$dt" \
+          || { echo "::error::board DT is not on the 256 MB firmware memory mode"; exit 1; }
+        echo "::notice::board DT adapted for this tree (single-PD + NSS)"
+
     - name: Load custom files and configuration
       run: |
         if [ -e files ]; then
@@ -303,8 +341,19 @@ jobs:
           CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y \
           CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
           CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \
-          CONFIG_PACKAGE_luci-theme-7dollar=y ; do
+          CONFIG_PACKAGE_luci-theme-7dollar=y \
+          CONFIG_NSS_MEM_PROFILE_LOW=y \
+          CONFIG_ATH11K_MEM_PROFILE_256M=y ; do
           grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
+        done
+
+        # The 256 MB profiles are a choice: a wrong pick does not fail the
+        # build, it OOMs the box during boot (ath11k buffers + the NSS
+        # empty-buffer pool sized for 512 MB on a board with ~180 MB usable).
+        for s in "CONFIG_NSS_MEM_PROFILE_MEDIUM" "CONFIG_NSS_MEM_PROFILE_HIGH" \
+                 "CONFIG_ATH11K_MEM_PROFILE_512M" "CONFIG_ATH11K_MEM_PROFILE_1G"; do
+          grep -qx "# $s is not set" .config \
+            || { echo "::error::$s is set - the 256 MB profile lost the choice"; fail=1; }
         done
 
         # the runtime package name is feed-dependent: accept any nss-tools* variant
@@ -320,6 +369,48 @@ jobs:
           ls package/firmware/ipq-wifi/files/ 2>/dev/null || true
           exit 1
         fi
+
+    - name: Device tree pre-flight
+      # The board DTB is compiled near the END of a multi-hour build, and a DT
+      # error there is reported as a bare "ERROR: target/linux failed to build".
+      # Compile just this DTB up front instead. Needs the kernel tree prepared,
+      # which needs the toolchain: on a cold /workdir this step is skipped and
+      # the first build pays for it once.
+      run: |
+        cd openwrt
+        kdir=$(ls -d build_dir/target-*/linux-qualcommax_ipq50xx/linux-[0-9]* 2>/dev/null \
+               | grep -E '/linux-[0-9.]+$' | head -1)
+        if [ -z "$kdir" ] || [ ! -d staging_dir/toolchain-* ]; then
+          echo "::notice::cold build tree - skipping DT pre-flight (the toolchain does not exist yet)"
+          exit 0
+        fi
+        make target/linux/prepare V=s >/tmp/prepare.log 2>&1 || { tail -50 /tmp/prepare.log; exit 1; }
+        dts_dir=target/linux/qualcommax/dts
+        dts="$dts_dir/ipq5018-rax3000q.dts"
+        cpp -nostdinc -x assembler-with-cpp \
+          -I"$kdir/arch/arm64/boot/dts/qcom" \
+          -I"$kdir/arch/arm64/boot/dts/qcom/include" \
+          -I"$kdir/include/" \
+          -I"$kdir/scripts/dtc/include-prefixes" \
+          -undef -D__DTS__ -o /tmp/board.dtb.tmp "$dts"
+        "$kdir/scripts/dtc/dtc" -O dtb -i"$dts_dir/" \
+          -Wno-interrupt_provider -Wno-unique_unit_address -Wno-unit_address_vs_reg \
+          -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address \
+          -Wno-simple_bus_reg -o /tmp/board.dtb /tmp/board.dtb.tmp
+        "$kdir/scripts/dtc/dtc" -I dtb -O dts /tmp/board.dtb > /tmp/board.dts
+        for want in 'compatible = "qcom,ipq5018-wifi"' \
+                    'compatible = "qcom,qcn6122-wifi"' \
+                    'compatible = "qcom,nss-common"' \
+                    'compatible = "qcom,nss"'; do
+          grep -q "$want" /tmp/board.dts || { echo "::error::DTB is missing: $want"; exit 1; }
+        done
+        # both radios and the root PD must be enabled, in 256 MB firmware mode
+        [ "$(grep -c 'status = "okay"' /tmp/board.dts)" -ge 2 ] || { echo "::error::radios not enabled"; exit 1; }
+        grep -q 'qcom,ath11k-fw-memory-mode = <0x02>' /tmp/board.dts \
+          || { echo "::error::DTB is not in the 256 MB firmware memory mode"; exit 1; }
+        grep -q 'memory-region-names = "q6-region", "m3-region", "m3-dump"' /tmp/board.dts \
+          || { echo "::error::DTB lost the Q6 memory regions"; exit 1; }
+        echo "::notice::board DTB compiles and carries both radios + the NSS nodes"
 
     - name: Config dry run summary
       if: inputs.mode == 'config'
@@ -353,7 +444,85 @@ jobs:
         mem_gb=$(free -g | awk '/^Mem:/{print $2}')
         if [ "${mem_gb:-0}" -lt 10 ] && [ "$jobs" -gt 2 ]; then jobs=2; fi
         echo "compiling with -j$jobs (nproc=$(nproc), ram=${mem_gb}G)"
-        make -j"$jobs" || make -j1 V=s
+
+        started=$SECONDS
+        if make -j"$jobs" 2>&1 | tee /tmp/build.log; then
+          echo "::notice::build finished in $((SECONDS - started))s"
+          exit 0
+        fi
+
+        rc=${PIPESTATUS[0]}
+        echo "::error::make -j$jobs failed (exit $rc) after $((SECONDS - started))s"
+        grep -E 'ERROR: .* failed to build|Error [0-9]+$' /tmp/build.log | tail -10 || true
+        # OpenWrt in -j mode buffers the failing component's output
+        for f in $(ls -t logs/*/*/error.txt logs/*/*/*/error.txt 2>/dev/null | head -3); do
+          echo "--- $f"; tail -40 "$f"
+        done
+        # A retry with V=s re-runs everything (V is part of the command key),
+        # so only do it when there is time left in the 6 h job budget.
+        if [ $((SECONDS - started)) -lt 7200 ]; then
+          echo "--- retrying serially with V=s to capture the real error ---"
+          make -j1 V=s || true
+        else
+          echo "::error::not retrying: $((SECONDS - started))s already spent"
+        fi
+        exit 1
+
+    - name: Verify the built images
+      if: inputs.mode != 'config'
+      run: |
+        cd openwrt
+        fail=0
+        # 1) every image the release promises exists and is not a stub
+        for pat in '*-squashfs-factory.ubi' '*-squashfs-sysupgrade.bin' '*-initramfs-*'; do
+          f=$(ls bin/targets/qualcommax/ipq50xx/$pat 2>/dev/null | head -1)
+          if [ -z "$f" ]; then echo "::error::missing image: $pat"; fail=1; continue; fi
+          sz=$(stat -c%s "$f")
+          echo "$f  $sz bytes"
+          [ "$sz" -gt 4194304 ] || { echo "::error::$f is suspiciously small"; fail=1; }
+          # IMAGE_SIZE in the device definition (59392k) is the hard ceiling
+          [ "$sz" -lt 60817408 ] || { echo "::error::$f exceeds IMAGE_SIZE"; fail=1; }
+        done
+
+        # 2) the manifest must carry the whole offload plane + the board bits
+        man=$(ls bin/targets/qualcommax/ipq50xx/*.manifest | head -1)
+        for p in nss-tools-dwmac nss-firmware kmod-qca-nss-drv kmod-qca-nss-ecm \
+                 kmod-qca8337-nss kmod-qca-dwmac-nss kmod-qca-dsa-nss \
+                 kmod-qca-nss-drv-pppoe kmod-ath11k-ahb \
+                 ipq-wifi-cmcc_rax3000q ath11k-firmware-ipq5018-qcn6122 \
+                 luci-theme-7dollar luci kmod-nft-offload; do
+          grep -q "^$p " "$man" || { echo "::error::manifest is missing $p"; fail=1; }
+        done
+
+        # 3) the rootfs that goes into the image carries the board's runtime bits
+        root=$(ls -d build_dir/target-*/root-qualcommax 2>/dev/null | head -1)
+        for f in \
+          lib/firmware/ath11k/IPQ5018/hw1.0/board-2.bin \
+          lib/firmware/ath11k/QCN6122/hw1.0/board-2.bin \
+          lib/firmware/ath11k/IPQ5018/hw1.0/q6_fw.mdt \
+          lib/firmware/ath11k/QCN6122/hw1.0/m3_fw.mdt \
+          etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
+          etc/uci-defaults/30-luci-theme \
+          etc/uci-defaults/40-nss-defaults \
+          usr/sbin/nss-check ; do
+          [ -e "$root/$f" ] || { echo "::error::rootfs is missing $f"; fail=1; }
+        done
+        for f in etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
+                 etc/uci-defaults/30-luci-theme etc/uci-defaults/40-nss-defaults \
+                 usr/sbin/nss-check; do
+          [ -x "$root/$f" ] || { echo "::error::rootfs: $f is not executable"; fail=1; }
+        done
+        grep -q 'nss-tools' "$root/etc/rc.d"/* 2>/dev/null || true
+        ls "$root"/etc/rc.d | grep -qi nss \
+          || { echo "::error::no NSS init script in the image (S19nss)"; fail=1; }
+
+        # 4) ath11k must be a module, not built into the kernel (the NSS
+        #    patches only apply to the module build)
+        grep -q '^CONFIG_PACKAGE_kmod-ath11k=y' .config \
+          || { echo "::error::kmod-ath11k is not selected"; fail=1; }
+
+        [ "$fail" = 0 ] || exit 1
+        echo "::notice::image, manifest and rootfs checks passed"
 
     - name: Collect images
       if: inputs.mode != 'config'
