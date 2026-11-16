@@ -53,6 +53,17 @@ runner 默认 `ubuntu-24.04`，可在手动触发时用 `runner` 输入改成 `u
   校验时用 `^CONFIG_PACKAGE_nss-tools[a-z0-9-]*=y` 匹配任意变体。
 - **主题直接放进 `package/`**：不依赖 `feeds install -a` 去发现"在 `feeds update` 之后才出现"的目录。
 
+### 离线自检
+
+改动工作流或配置后可先本地复核（不需要 Linux 构建机）：
+
+```bash
+bash scripts/verify-offline.sh
+```
+
+覆盖：workflow YAML 可解析、4 个镜像脚本 `bash -n`、BDF 文件完整、`ALLWIFIBOARDS` 插入逻辑、
+`.config` 层叠结果（设备符号/过滤项/NSS 开关继承）、NSS 运行时包发现与符号正则。
+
 ### 相对上游补的板级支持
 
 该上游树已带 `cmcc_rax3000q` 的 DTS 与 `02_network`，但缺以下两项，由本仓库在构建时补上：
