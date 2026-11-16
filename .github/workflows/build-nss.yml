@@ -124,7 +124,21 @@ jobs:
       working-directory: /workdir
       run: |
         df -hT $PWD
-        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+        if [ -d /workdir/openwrt/.git ]; then
+          # /workdir is a persistent host mount: reuse the previous build tree so
+          # only changed packages are rebuilt (hours -> minutes)
+          echo "::notice::reusing persistent build tree at /workdir/openwrt"
+          cd /workdir/openwrt
+          git remote set-url origin "$REPO_URL"
+          git fetch --depth 1 origin "$REPO_BRANCH"
+          git reset --hard FETCH_HEAD
+          git clean -fdq -e build_dir -e dl -e staging_dir -e tmp -e feeds \
+            -e package/feeds -e bin -e .config -e files -e keys
+          # stale package metadata would hide the board we add below
+          rm -rf tmp
+        else
+          git clone --depth 1 -b "$REPO_BRANCH" "$REPO_URL" openwrt
+        fi
         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
     - name: Record base revision
