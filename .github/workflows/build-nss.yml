@@ -670,6 +670,23 @@ jobs:
         } > "$GITHUB_WORKSPACE/release.txt"
         echo "status=success" >> $GITHUB_OUTPUT
 
+    - name: Drop the previous release for this tag
+      # Re-publishing under the same tag must start from a clean release:
+      # action-gh-release deletes old assets through GitHub's
+      # /releases/assets/{id}, which Gitea does not implement (404), so the
+      # second build on a tag would fail. Recreate instead - which is also
+      # what the sibling 360T7 release does (one stable tag, replaced).
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      continue-on-error: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        api="${GITHUB_SERVER_URL%/}/api/v1/repos/${GITHUB_REPOSITORY}"
+        tag="${{ steps.tag.outputs.release_tag }}"
+        curl -sS -X DELETE -H "Authorization: token $GITHUB_TOKEN" \
+             -o /dev/null -w "delete release $tag: %{http_code}\n" \
+             "$api/releases/tags/$tag" || true
+
     - name: Upload firmware to release
       uses: softprops/action-gh-release@v2
       if: steps.tag.outputs.status == 'success' && !cancelled()
