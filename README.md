@@ -99,6 +99,7 @@ bash scripts/verify-offline.sh
 ### 刷机
 
 **只有 sysupgrade 镜像，没有 factory 镜像**（该树的设计如此）。
+完整的刷机 / 自检 / 回滚步骤见 **[docs/FLASH.md](docs/FLASH.md)**，下面是最短路径。
 
 首次从其他 OpenWrt 迁移：
 
