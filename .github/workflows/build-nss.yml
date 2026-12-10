@@ -28,12 +28,13 @@ on:
         default: 'owrt'
         type: string
       mode:
-        description: 'full = build images; config = fast dry run (defconfig + symbol check only)'
+        description: 'full = publish images; initramfs = upload RAM boot artifact; config = defconfig only'
         required: false
         default: full
         type: choice
         options:
           - full
+          - initramfs
           - config
   schedule:
     - cron: 0 8 * * 2
@@ -256,7 +257,7 @@ jobs:
         # 3) cal extraction for this board lives in files/etc/hotplug.d/firmware/
         #    12-ath11k-caldata-rax3000q (copied with files/ below)
 
-    - name: Adapt RAX3000Q device tree to this tree
+    - name: Apply RAX3000Q device tree and NAND support
       run: |
         cd openwrt
 
@@ -283,6 +284,10 @@ jobs:
           git apply "$p"
         done
 
+        # Reuse OpenWrt's Linux 6.18 backport of the Dosilicon SPI-NAND driver.
+        cp target/linux/mediatek/patches-6.18/010-v7.0-mtd-spinand-add-support-for-Dosilicon-DS35Q1GA-DS35M.patch \
+           target/linux/qualcommax/patches-6.18/0416-mtd-spinand-add-dosilicon.patch
+
         dt=target/linux/qualcommax/dts/ipq5018-rax3000q.dts
         grep -q '^#include "ipq5018-nss.dtsi"' "$dt" \
           || { echo "::error::board DT does not include ipq5018-nss.dtsi - NSS nodes would be missing"; exit 1; }
@@ -292,6 +297,8 @@ jobs:
           || { echo "::error::board DT lost the second radio's Q6 region"; exit 1; }
         grep -q 'qcom,ath11k-fw-memory-mode = <2>' "$dt" \
           || { echo "::error::board DT is not on the 256 MB firmware memory mode"; exit 1; }
+        ! grep -q 'nand-ecc-strength' "$dt" \
+          || { echo "::error::board DT overrides the QPIC NAND ECC strength"; exit 1; }
         echo "::notice::board DT adapted for this tree (single-PD + NSS)"
 
     - name: Load custom files and configuration
@@ -344,18 +351,12 @@ jobs:
           CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
           CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \
           CONFIG_PACKAGE_luci-theme-7dollar=y \
-          CONFIG_NSS_MEM_PROFILE_LOW=y \
-          CONFIG_ATH11K_MEM_PROFILE_256M=y ; do
+          CONFIG_NSS_MEM_PROFILE_LOW=y ; do
           grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
         done
 
-        # The 256 MB profiles are a choice: a wrong pick does not fail the
-        # build, it OOMs the box during boot (ath11k buffers + the NSS
-        # empty-buffer pool sized for 512 MB on a board with ~180 MB usable).
-        # NSS_MEM_PROFILE_HIGH is not selectable on ipq50xx at all, so Kconfig
-        # emits no line for it - only a =y is a failure here.
-        for s in CONFIG_NSS_MEM_PROFILE_MEDIUM CONFIG_NSS_MEM_PROFILE_HIGH \
-                 CONFIG_ATH11K_MEM_PROFILE_512M CONFIG_ATH11K_MEM_PROFILE_1G; do
+        # ath11k now chooses 256 MB at runtime. The NSS pool still needs LOW.
+        for s in CONFIG_NSS_MEM_PROFILE_MEDIUM CONFIG_NSS_MEM_PROFILE_HIGH; do
           if grep -qx "$s=y" .config; then
             echo "::error::$s=y - the 256 MB profile lost the choice"; fail=1
           fi
@@ -459,8 +460,14 @@ jobs:
 
     - name: Compile the firmware
       if: inputs.mode != 'config'
+      env:
+        BUILD_MODE: ${{ inputs.mode }}
       run: |
+        set -o pipefail
         cd openwrt
+        if [ "$BUILD_MODE" = initramfs ]; then
+          rm -f "bin/targets/$TARGET_PATH/"*-initramfs-uImage.itb
+        fi
         # parallel jobs scaled to RAM: a 4-core / 7 GB box OOMs at -j4
         jobs=$(nproc)
         mem_gb=$(free -g | awk '/^Mem:/{print $2}')
@@ -579,15 +586,23 @@ jobs:
       # The release below is the deliverable, so this stays best-effort.
       uses: actions/upload-artifact@v3
       continue-on-error: true
-      if: inputs.mode != 'config'
+      if: inputs.mode != 'config' && inputs.mode != 'initramfs'
       with:
         name: RAX3000Q_NSS_bin_${{ github.run_number }}
         path: openwrt/bin
         if-no-files-found: warn
 
+    - name: Upload RAM boot image
+      if: inputs.mode == 'initramfs'
+      uses: actions/upload-artifact@v3
+      with:
+        name: RAX3000Q_initramfs_${{ github.run_number }}
+        path: openwrt/bin/targets/qualcommax/ipq50xx/*-initramfs-uImage.itb
+        if-no-files-found: error
+
     - name: Organize files
       id: organize
-      if: inputs.mode != 'config' && !cancelled()
+      if: success() && inputs.mode != 'config' && inputs.mode != 'initramfs'
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
@@ -664,7 +679,7 @@ jobs:
           echo "**Architecture**: \`aarch64_cortex-a53\`"
           echo "**Target**: \`qualcommax/ipq50xx\` · profile \`cmcc_rax3000q\`"
           echo "**Board**: CMCC RAX3000Q (IPQ5018 + QCN6122/QCN6102)"
-          echo "**RAM**: 256 MB（\`NSS_MEM_PROFILE_LOW\` + \`ATH11K_MEM_PROFILE_256M\`）"
+          echo "**RAM**: 256 MB（\`NSS_MEM_PROFILE_LOW\`，ath11k 在运行时选择 256 MB 档位）"
           echo "**IP**: \`192.168.1.1\` · 4×GE (qca8337 DSA)"
           echo "**Packages**: 上游默认包 + 7Dollar 主题，无第三方插件；刷完执行 \`nss-check\` 自检"
         } > "$GITHUB_WORKSPACE/release.txt"
