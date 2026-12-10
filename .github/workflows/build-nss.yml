@@ -384,13 +384,20 @@ jobs:
       # the first build pays for it once.
       run: |
         cd openwrt
-        kdir=$(ls -d build_dir/target-*/linux-qualcommax_ipq50xx/linux-[0-9]* 2>/dev/null \
-               | grep -E '/linux-[0-9.]+$' | head -1) || true
-        if [ -z "$kdir" ] || [ ! -d staging_dir/toolchain-* ]; then
+        toolchains=(staging_dir/toolchain-*)
+        if [ ! -d "${toolchains[0]}" ]; then
           echo "::notice::cold build tree - skipping DT pre-flight (the toolchain does not exist yet)"
           exit 0
         fi
         make target/linux/prepare V=s >/tmp/prepare.log 2>&1 || { tail -50 /tmp/prepare.log; exit 1; }
+        # The persistent runner can have several kernel versions prepared.
+        kpatch=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile)
+        suffix=$(awk -v version="LINUX_VERSION-$kpatch" '$1 == version { print $3; exit }' \
+                 "target/linux/generic/kernel-$kpatch")
+        kdir=$(find build_dir/target-*/linux-qualcommax_ipq50xx -maxdepth 1 \
+               -type d -name "linux-$kpatch$suffix" -print -quit)
+        [ -f "$kdir/arch/arm64/boot/dts/qcom/ipq5018.dtsi" ] \
+          || { echo "::error::prepared kernel $kpatch$suffix does not contain ipq5018.dtsi"; exit 1; }
         dts_dir=target/linux/qualcommax/dts
         dts="$dts_dir/ipq5018-rax3000q.dts"
         # the kernel's own dtc is only built during the kernel compile, so use
