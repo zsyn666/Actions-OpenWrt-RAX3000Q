@@ -54,31 +54,17 @@ nss-check
 | `free -m` | 512 MB 档（≈480 可用） | 若 ≈240 MB，需改内存档位，见下 |
 | `iwinfo` | 两个 radio 都在 | BDF/caldata 有问题 |
 
-## 4. 若内存是 256 MB
+## 4. 内存配置
 
-镜像默认按 512 MB 配（`NSS_MEM_PROFILE_MEDIUM` + `ATH11K_MEM_PROFILE_1G`）。
-若 `free -m` 显示约 240 MB，在 `configs/ipq50xx-nss.config` 改成：
-
-```
-CONFIG_NSS_MEM_PROFILE_LOW=y
-CONFIG_ATH11K_MEM_PROFILE_256M=y
-```
-
-并删掉 `CONFIG_NSS_MEM_PROFILE_MEDIUM` / `CONFIG_ATH11K_MEM_PROFILE_1G`，重新出包。
+RAX3000Q 使用 256 MB 内存。构建时会校验 `CONFIG_NSS_MEM_PROFILE_LOW=y`，ath11k 在运行时根据可用内存选择档位。无需手动添加旧版的 ath11k 内存选项。
 
 ## 5. 回滚
 
-### 回滚到 21.02（软件层）
+优先使用已备份、确认适配本机分区的镜像。仓库保留了手动触发的 [21.02 工作流](../.github/workflows/build-openwrt.yml) 和旧版配置，但旧版软件源可能发生变化，请提前准备可用的恢复文件。
 
-仓库保留了 legacy 工作流（`Build OpenWrt 21.02 (legacy)`，手动触发）+ 原 `.config`。
-跑一次即可拿到 21.02 镜像，再 sysupgrade 回去。
+如果系统无法启动，请按当前 U-Boot 的说明进入恢复界面。核对设备型号、镜像格式和分区后再操作，不要覆盖引导程序与校准分区。
 
-### 设备起不来（硬件层）
-
-U-Boot Web（192.168.1.8 / LAN1）可以刷任何镜像，包括回滚包。
-只要 U-Boot 还在，设备不算变砖；**不要**去动 U-Boot 分区。
-
-## 6. 出问题时请回传
+## 6. 收集诊断信息
 
 ```sh
 nss-check > /tmp/nss-check.txt
@@ -87,5 +73,5 @@ dmesg > /tmp/dmesg.txt
 cat /etc/openwrt_release
 ```
 
-四份文件贴回来即可定位：`nss-check` 看平面状态，`dmesg` 看 ath11k/BDF/caldata 报错，
+分享日志前先遮盖公网地址、密钥等敏感信息。`nss-check` 看平面状态，`dmesg` 看 ath11k/BDF/caldata 报错，
 `logread` 看 `nss` 服务时序，`openwrt_release` 确认版本。

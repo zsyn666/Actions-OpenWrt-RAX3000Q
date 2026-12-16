@@ -86,9 +86,8 @@ logread -e nss | tail -20             # 结尾应为 "NSS wired plane + ECM up"
 
 ## 已知风险
 
-- 上游 `cmcc_rax3000q` 未被其 CI 覆盖（其 release 分组里没有本机型），本仓库是首个验证者。
-- 内存档位按 256 MB（`NSS_MEM_PROFILE_LOW` + `ATH11K_MEM_PROFILE_256M`，实机
-  `free -m` 约 240 MB）配置，工作流会硬校验这两个 choice 没被 `defconfig` 改回去。
+- 本机使用 256 MB 内存。NSS 使用 `NSS_MEM_PROFILE_LOW`，ath11k 在运行时选择内存档位。
+- 上游设备树已移除固定的 `nand-ecc-strength`。构建时检查该属性没有被重新写入，并从上游 6.18 补丁集引入 Dosilicon SPI NAND 驱动支持。请先用 RAM 镜像验证闪存识别情况。
 - 设备树把两个 radio 都打开了（上游原样是关的）。若实机 5G 起不来，先看
   `logread -e ath11k`：`user PD 2` 起不来说明复位 GPIO（27）与实机不符；
   `segment outside memory range` 说明 Q6 内存布局要调（对照
