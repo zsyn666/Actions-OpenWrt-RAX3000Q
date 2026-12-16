@@ -16,36 +16,25 @@ dd if=/dev/mtd0 of=/tmp/mtd0.bin    # 按需备份关键分区（ART / factory /
 
 ## 1. 准备两个镜像
 
-从本仓库 release 下载：
-
-- `openwrt-qualcommax-ipq50xx-cmcc_rax3000q-squashfs-sysupgrade.bin` —— 目标固件
-- `*initramfs*`（若 release 里有）—— 用于 U-Boot 下临时启动
-
-**没有 factory 镜像**：这棵基线树只产 sysupgrade。
+从 [Releases](https://github.com/zsyn666/Actions-OpenWrt-RAX3000Q/releases) 下载同一版本的 `*-squashfs-sysupgrade.bin`、`*-initramfs-uImage.itb` 和校验清单，按 [README](../README.md#固件) 核对 SHA-256。`*-squashfs-factory.ubi` 仅用于明确支持该格式的 U-Boot，不能作为 sysupgrade 镜像。
 
 ## 2. 升级路径
 
-### 路径 A：直接从 21.02 sysupgrade（先试这条）
+### 路径 A：兼容的 OpenWrt 系统
+
+把已校验的 sysupgrade 镜像以 `/tmp/rax3000q.bin` 为名上传，在设备上先检查兼容性。
 
 ```sh
-# 传镜像到 /tmp
-sysupgrade -T /tmp/openwrt-qualcommax-ipq50xx-cmcc_rax3000q-squashfs-sysupgrade.bin
+sysupgrade -T /tmp/rax3000q.bin
 ```
 
-- `-T` 只做校验。若输出**只有**"镜像与当前设备不符/版本检查"一类告警，继续；
-- 若报的是镜像损坏、分区不匹配，停下，走路径 B。
-
-```sh
-sysupgrade -F /tmp/openwrt-qualcommax-ipq50xx-cmcc_rax3000q-squashfs-sysupgrade.bin
-```
-
-`-F` 跳过版本检查。**不要**加 `-n`（保留配置）以外的花活；首次建议不保留配置。
+检查通过后再通过 LuCI 升级。跨大版本不建议保留旧配置。若校验失败，停止操作并核对硬件、镜像及分区布局，不要强制写入。
 
 ### 路径 B：U-Boot 刷（路径 A 失败或设备起不来时）
 
 1. 电脑网卡设 `192.168.1.8`，接 **LAN1**；
 2. 按住 reset 上电进 U-Boot Web（[hzyitc U-Boot](https://github.com/hzyitc/openwrt-redmi-ax3000/issues/73#issuecomment-2259591683)）；
-3. 先刷 initramfs 镜像 → 启动后进系统；
+3. 从内存临时引导 initramfs 镜像，检查网络与闪存识别情况；
 4. 在 initramfs 系统里再 `sysupgrade` 刷 sysupgrade 镜像。
 
 ## 3. 刷完立即自检
