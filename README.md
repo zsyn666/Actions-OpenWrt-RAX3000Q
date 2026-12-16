@@ -50,7 +50,9 @@
 
 ## 固件
 
-完整构建成功后，打开 [Releases](https://github.com/zsyn666/Actions-OpenWrt-RAX3000Q/releases)，找到 `6.18-cmcc_rax3000q`。文件名前缀包含实际内核版本。
+**[下载最新版固件](https://github.com/zsyn666/Actions-OpenWrt-RAX3000Q/releases/latest)** · [查看所有发行版](https://github.com/zsyn666/Actions-OpenWrt-RAX3000Q/releases)
+
+手动或定时完成 `full` 构建后，工作流会自动创建或更新 `6.18-cmcc_rax3000q`，标记为 Latest，并核对本次上传的 5 个附件的 SHA-256。校验通过后，运行摘要会显示下载链接。首次完整构建成功前没有可下载的发行版。文件名前缀包含实际内核版本。
 
 | 文件 | 用途 |
 | --- | --- |
