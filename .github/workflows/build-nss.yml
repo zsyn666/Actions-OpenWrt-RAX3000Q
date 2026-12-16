@@ -230,6 +230,7 @@ jobs:
           || { echo "::error::board DT lost the second radio's Q6 region"; exit 1; }
         grep -q 'qcom,ath11k-fw-memory-mode = <2>' "$dt" \
           || { echo "::error::board DT is not on the 256 MB firmware memory mode"; exit 1; }
+        # Upstream now leaves ECC strength to the NAND driver. Guard against regressions.
         ! grep -q 'nand-ecc-strength' "$dt" \
           || { echo "::error::board DT overrides the QPIC NAND ECC strength"; exit 1; }
         echo "::notice::board DT adapted for this tree (single-PD + NSS)"
