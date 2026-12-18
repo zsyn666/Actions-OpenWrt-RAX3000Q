@@ -285,6 +285,9 @@ jobs:
           CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
           CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \
           CONFIG_PACKAGE_luci-theme-7dollar=y \
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y \
+          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y \
+          CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y \
           CONFIG_NSS_MEM_PROFILE_LOW=y ; do
           grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
         done
@@ -470,7 +473,8 @@ jobs:
                  kmod-qca8337-nss kmod-qca-dwmac-nss kmod-qca-dsa-nss \
                  kmod-qca-nss-drv-pppoe kmod-ath11k-ahb \
                  ipq-wifi-cmcc_rax3000q ath11k-firmware-ipq5018-qcn6122 \
-                 luci-theme-7dollar luci kmod-nft-offload; do
+                 luci-theme-7dollar luci kmod-nft-offload \
+                 luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn; do
           grep -q "^$p " "$man" || { echo "::error::manifest is missing $p"; fail=1; }
         done
 
@@ -484,12 +488,14 @@ jobs:
           lib/firmware/ath11k/QCN6122/hw1.0/m3_fw.mdt \
           etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
           etc/uci-defaults/30-luci-theme \
+          etc/uci-defaults/31-luci-zh-cn \
           etc/uci-defaults/40-nss-defaults \
           usr/sbin/nss-check ; do
           [ -e "$root/$f" ] || { echo "::error::rootfs is missing $f"; fail=1; }
         done
         for f in etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
-                 etc/uci-defaults/30-luci-theme etc/uci-defaults/40-nss-defaults \
+                 etc/uci-defaults/30-luci-theme etc/uci-defaults/31-luci-zh-cn \
+                 etc/uci-defaults/40-nss-defaults \
                  usr/sbin/nss-check; do
           [ -x "$root/$f" ] || { echo "::error::rootfs: $f is not executable"; fail=1; }
         done

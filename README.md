@@ -9,7 +9,7 @@
 
 ## 简介
 
-和 [360 T7](https://github.com/zsyn666/360T7_immortalwrt_25.12)、[KST WF3000A](https://github.com/zsyn666/KST-WF3000A_immortalwrt_25.12) 一样，保留上游默认软件包，使用 **7Dollar** 主题，不额外集成第三方 LuCI 插件。
+和 [360 T7](https://github.com/zsyn666/360T7_immortalwrt_25.12)、[KST WF3000A](https://github.com/zsyn666/KST-WF3000A_immortalwrt_25.12) 一样，保留上游默认软件包，使用 **7Dollar** 主题并默认简体中文，不额外集成第三方 LuCI 插件。
 
 本机型使用 [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma/tree/c3po-tag-8021q) 的 `c3po-tag-8021q` 分支。构建时补齐无线板级数据、校准脚本和设备树补丁，并针对不同 SPI NAND 调整 ECC 参数选择。
 

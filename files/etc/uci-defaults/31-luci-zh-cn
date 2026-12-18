@@ -1,0 +1,7 @@
+#!/bin/sh
+# Default LuCI to Simplified Chinese (luci-i18n-*-zh-cn are in the image).
+uci -q batch <<-EOF
+	set luci.main.lang='zh_cn'
+	commit luci
+EOF
+exit 0
