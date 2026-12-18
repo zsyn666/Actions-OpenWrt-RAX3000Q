@@ -289,9 +289,13 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y \
           CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y \
           CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y \
+          CONFIG_PACKAGE_wpad-mbedtls=y \
           CONFIG_NSS_MEM_PROFILE_LOW=y ; do
           grep -qx "$s" .config || { echo "::error::defconfig dropped: $s"; fail=1; }
         done
+        if grep -qx 'CONFIG_PACKAGE_wpad-basic-mbedtls=y' .config; then
+          echo "::error::wpad-basic-mbedtls still selected - 802.11v (WNM) would be missing"; fail=1
+        fi
 
         # ath11k now chooses 256 MB at runtime. The NSS pool still needs LOW.
         for s in CONFIG_NSS_MEM_PROFILE_MEDIUM CONFIG_NSS_MEM_PROFILE_HIGH; do
@@ -475,7 +479,8 @@ jobs:
                  kmod-qca-nss-drv-pppoe kmod-ath11k-ahb \
                  ipq-wifi-cmcc_rax3000q ath11k-firmware-ipq5018-qcn6122 \
                  luci-theme-7dollar luci kmod-nft-offload \
-                 luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn; do
+                 luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn \
+                 wpad-mbedtls; do
           grep -q "^$p " "$man" || { echo "::error::manifest is missing $p"; fail=1; }
         done
 
