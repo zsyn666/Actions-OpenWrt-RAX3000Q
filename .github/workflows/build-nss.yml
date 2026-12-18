@@ -636,6 +636,22 @@ jobs:
           echo "**RAM**: 256 MB（\`NSS_MEM_PROFILE_LOW\`，ath11k 在运行时选择 256 MB 档位）"
           echo "**IP**: \`192.168.1.1\` · 4×GE (qca8337 DSA)"
           echo "**Packages**: 上游默认包 + 7Dollar 主题，无第三方插件；刷完执行 \`nss-check\` 自检"
+          echo
+          echo "### 📸 实机截图"
+          echo
+          echo "CMCC RAX3000Q 实机运行 OpenWrt SNAPSHOT + NSS，中文 7Dollar 主题："
+          echo
+          echo "**总览**"
+          echo
+          echo "![总览](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/screenshots/luci-overview.png)"
+          echo
+          echo "**Wi-Fi：2.4 GHz / 5 GHz 双频**"
+          echo
+          echo "![Wi-Fi](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/screenshots/luci-wifi.png)"
+          echo
+          echo "**运行状态**"
+          echo
+          echo "![运行状态](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/screenshots/luci-status.png)"
         } > "$GITHUB_WORKSPACE/release.txt"
         echo "status=success" >> $GITHUB_OUTPUT
 
