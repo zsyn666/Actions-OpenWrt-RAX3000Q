@@ -285,6 +285,7 @@ jobs:
           CONFIG_PACKAGE_ipq-wifi-cmcc_rax3000q=y \
           CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y \
           CONFIG_PACKAGE_luci-theme-7dollar=y \
+          CONFIG_LUCI_LANG_zh_Hans=y \
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y \
           CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y \
           CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y \
