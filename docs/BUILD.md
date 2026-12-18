@@ -58,6 +58,10 @@ bash scripts/verify-offline.sh
 1. **ath11k BDF**：`board-data/cmcc_rax3000q/board-cmcc_rax3000q.{ipq5018,qcn6122}`
    在构建时复制进 `package/firmware/ipq-wifi/files/` 并注册到 `ALLWIFIBOARDS`，
    生成 `ipq-wifi-cmcc_rax3000q` 包（上游 qca-wireless 仓库尚未收录本机型）。
+   同一份板级数据以多个 board name 注册：6.18 内核按
+   `bus=ahb,qmi-chip-id=0,qmi-board-id=255,variant=CMCC-RAX3000Q` 查找，
+   同时保留旧 QSDK 使用的 `qmi-board-id=36/96` 名称；缺少 255 名称时 ath11k
+   会报 `failed to fetch board data ... qmi-board-id=255` 且两个 radio 都不出现。
 2. **caldata 提取**：`files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q`
    补上上游 `11-ath11k-caldata` 缺失的本机型分支，偏移沿用 QSDK 5.4 移植：
    2.4G `0x1000`、5G(QCN6122) `0x26800`，长度 `0x20000`，来源 ART 分区。
