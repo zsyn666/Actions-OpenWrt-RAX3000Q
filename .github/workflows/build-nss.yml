@@ -489,13 +489,14 @@ jobs:
           etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
           etc/uci-defaults/30-luci-theme \
           etc/uci-defaults/31-luci-zh-cn \
+          etc/uci-defaults/32-leds \
           etc/uci-defaults/40-nss-defaults \
           usr/sbin/nss-check ; do
           [ -e "$root/$f" ] || { echo "::error::rootfs is missing $f"; fail=1; }
         done
         for f in etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
                  etc/uci-defaults/30-luci-theme etc/uci-defaults/31-luci-zh-cn \
-                 etc/uci-defaults/40-nss-defaults \
+                 etc/uci-defaults/32-leds etc/uci-defaults/40-nss-defaults \
                  usr/sbin/nss-check; do
           [ -x "$root/$f" ] || { echo "::error::rootfs: $f is not executable"; fail=1; }
         done

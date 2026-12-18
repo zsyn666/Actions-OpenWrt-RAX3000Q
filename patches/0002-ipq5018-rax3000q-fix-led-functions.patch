@@ -1,0 +1,19 @@
+--- a/target/linux/qualcommax/dts/ipq5018-rax3000q.dts
++++ b/target/linux/qualcommax/dts/ipq5018-rax3000q.dts
+@@ -63,14 +63,14 @@
+ 		led_status_green: led-1 {
+ 			gpios = <&tlmm 19 GPIO_ACTIVE_HIGH>;
+ 			color = <LED_COLOR_ID_GREEN>;
+-			function = LED_FUNCTION_WAN;
++			function = LED_FUNCTION_STATUS;
+ 			default-state = "off";
+ 		};
+ 
+ 		led_status_blue: led-2 {
+ 			gpios = <&tlmm 17 GPIO_ACTIVE_HIGH>;
+ 			color = <LED_COLOR_ID_BLUE>;
+-			function = LED_FUNCTION_STATUS;
++			function = LED_FUNCTION_WAN;
+ 			default-state = "off";
+ 		};
+ 	};

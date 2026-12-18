@@ -38,6 +38,7 @@ for f in \
   files/etc/hotplug.d/firmware/12-ath11k-caldata-rax3000q \
   files/etc/uci-defaults/30-luci-theme \
   files/etc/uci-defaults/31-luci-zh-cn \
+  files/etc/uci-defaults/32-leds \
   files/etc/uci-defaults/40-nss-defaults \
   files/usr/sbin/nss-check ; do
   if bash -n "$f" 2>/dev/null; then ok "$(basename "$f")"; else bad "$(basename "$f")"; fi

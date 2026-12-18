@@ -1,0 +1,22 @@
+#!/bin/sh
+# LED roles follow the stock board: gpio19 green = system, gpio17 blue =
+# internet/WAN, gpio24 red = status (unused). The DTS patch renames the first
+# two to green:status / blue:wan, so board.d/01_leds' green:wan entry no
+# longer matches; define both LEDs here instead.
+while uci -q get system.@led[0] >/dev/null 2>&1; do
+	uci -q delete system.@led[0]
+done
+uci -q batch <<-EOF
+	set system.led_system=led
+	set system.led_system.name='SYSTEM'
+	set system.led_system.sysfs='green:status'
+	set system.led_system.trigger='default-on'
+	set system.led_wan=led
+	set system.led_wan.name='WAN'
+	set system.led_wan.sysfs='blue:wan'
+	set system.led_wan.trigger='netdev'
+	set system.led_wan.dev='wan'
+	set system.led_wan.mode='tx rx link_10 link_100 link_1000'
+	commit system
+EOF
+exit 0

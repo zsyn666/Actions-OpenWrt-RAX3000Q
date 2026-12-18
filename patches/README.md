@@ -38,6 +38,13 @@ radio on PCIe1 as user PD 2, reset GPIO 27, 256 MB RAM):
 | `&nss_region` 8 MiB | 256 MB board; the tree default is 16 MiB |
 | drop `qcom,bdf-addr`/`qcom,m3-dump-addr` | QSDK leftovers pointing at 0x4d100000, which is `m3-dump-ipq5018` in this tree's layout — the by-name memory-region lookup replaces them |
 
+`0002-ipq5018-rax3000q-fix-led-functions.patch` corrects the two LED function
+names to match the stock board: gpio19 (green) is the system LED and gpio17
+(blue) is the internet/WAN LED. Upstream had them swapped (green:wan on gpio19,
+blue:status on gpio17), so `board.d/01_leds` drove the system LED as WAN and
+left the real WAN LED untouched. `files/etc/uci-defaults/32-leds` then sets
+`green:status` to default-on and `blue:wan` to the netdev WAN trigger.
+
 The NSS/ath11k memory profiles themselves are **not** in the DT: they come from
 `CONFIG_NSS_MEM_PROFILE_LOW` + `CONFIG_ATH11K_MEM_PROFILE_256M` in
 `configs/ipq50xx-nss.config`, which the workflow verifies survived `defconfig`.
