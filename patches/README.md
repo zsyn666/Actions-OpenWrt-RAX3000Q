@@ -45,6 +45,15 @@ blue:status on gpio17), so `board.d/01_leds` drove the system LED as WAN and
 left the real WAN LED untouched. `files/etc/uci-defaults/32-leds` then sets
 `green:status` to default-on and `blue:wan` to the netdev WAN trigger.
 
+`0003-cfg80211-ignore-dfs-flag.patch` adds a qualcommax kernel patch
+(`0999-cfg80211-ignore-dfs-flag.patch`) that drops the
+`NL80211_RRF_DFS -> IEEE80211_CHAN_RADAR` mapping in
+`map_regdom_flags()`. With HE160 on channel 36 the 160 MHz span covers the
+DFS channels 52–64, so hostapd ran a 60 s CAC on every boot before the 5G
+AP appeared. Without the radar flag both cfg80211 and the self-managed
+ath11k regdomain treat those channels as ordinary ones and the AP comes
+up immediately.
+
 The NSS/ath11k memory profiles themselves are **not** in the DT: they come from
 `CONFIG_NSS_MEM_PROFILE_LOW` + `CONFIG_ATH11K_MEM_PROFILE_256M` in
 `configs/ipq50xx-nss.config`, which the workflow verifies survived `defconfig`.

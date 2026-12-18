@@ -1,0 +1,21 @@
+--- /dev/null
++++ b/target/linux/qualcommax/patches-6.18/0999-cfg80211-ignore-dfs-flag.patch
+@@ -0,0 +1,18 @@
++From: zsyn666 <zsyn666@users.noreply.github.com>
++Subject: [PATCH] cfg80211: ignore the DFS flag when deriving channel flags
++---
++--- a/net/wireless/reg.c
+++++ b/net/wireless/reg.c
++@@ -1571,8 +1571,10 @@
++ 	u32 channel_flags = 0;
++ 	if (rd_flags & NL80211_RRF_NO_IR_ALL)
++ 		channel_flags |= IEEE80211_CHAN_NO_IR;
++-	if (rd_flags & NL80211_RRF_DFS)
++-		channel_flags |= IEEE80211_CHAN_RADAR;
+++	/*
+++	 * Do not flag DFS channels as radar: start 160 MHz on channel 36
+++	 * immediately instead of waiting out the 60 s CAC at boot.
+++	 */
++ 	if (rd_flags & NL80211_RRF_NO_OFDM)
++ 		channel_flags |= IEEE80211_CHAN_NO_OFDM;
++ 	if (rd_flags & NL80211_RRF_NO_OUTDOOR)
