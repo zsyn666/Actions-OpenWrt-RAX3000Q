@@ -13,6 +13,14 @@
 
 本机型使用 [kuncy7/openwrt-nss-edma](https://github.com/kuncy7/openwrt-nss-edma/tree/c3po-tag-8021q) 的 `c3po-tag-8021q` 分支。构建时补齐无线板级数据、校准脚本和设备树补丁，并针对不同 SPI NAND 调整 ECC 参数选择。
 
+## 截图
+
+实机运行 OpenWrt SNAPSHOT + NSS，中文 7Dollar 主题：
+
+| 总览 | Wi-Fi | 运行状态 |
+| --- | --- | --- |
+| <img src="docs/screenshots/luci-overview.png" width="260"> | <img src="docs/screenshots/luci-wifi.png" width="260"> | <img src="docs/screenshots/luci-status.png" width="260"> |
+
 ## 硬件
 
 | 项目 | 规格 |
